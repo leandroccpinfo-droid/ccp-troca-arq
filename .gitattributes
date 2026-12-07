@@ -1,0 +1,6 @@
+# Preserva bytes e hashes dos scripts distribuídos
+*.ps1 -text
+SHA256_PS1.txt -text
+*.md text eol=lf
+*.dot text eol=lf
+*.svg text eol=lf

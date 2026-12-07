@@ -1,0 +1,23 @@
+# Dados de cliente e estado operacional
+*.DAT
+*.dat
+*.ini
+*.INI
+*.log
+*.lock
+*.lnk
+*.zip
+*.bak*
+*.bkp*
+*.tmp*
+lojas_map.csv
+initialized.flag
+troca_pendente.txt
+instalacao_pendente.txt
+ARQ/
+ARQ-CLIENTES/
+TROCA_ARQ/
+_CCP_TROCA_*/
+.env
+Thumbs.db
+Desktop.ini
