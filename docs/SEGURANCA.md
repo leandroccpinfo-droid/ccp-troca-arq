@@ -32,3 +32,19 @@ Locks da ferramenta não bloqueiam todos os programas externos. A abertura exclu
 ## Privacidade e publicação
 
 Não versionar DAT, INIs reais, CSV operacional, logs, backups, credenciais, caminhos de clientes ou prints com informações internas. Os diagramas deste repositório são exemplos sintéticos. Nenhuma licença pública foi aprovada na documentação disponível. Revisar autorização corporativa antes de tornar o repositório público.
+
+## Exclusão v2.2 e distribuição v1.2
+
+Exclusão cadastral e física exigem seleção explícita, confirmação exata pelo CNPJ, loja ativa comprovada e ausência de pendências. M/I/E compartilham o lock com A/X/instalador. Falhas de lock ou pendência em M/I retornam ao menu e liberam o handle no finally.
+
+A exclusão física valida contenção na ARQ-CLIENTES da BasePath, correspondência de CNPJ, nomes legados, ancestrais e árvore sem reparse points. Todos os arquivos, inclusive ABCFARMA.DAT, passam por acesso exclusivo; processos da lista histórica e BOCA bloqueiam. Nenhum processo é encerrado. A remoção percorre a árvore manualmente, sem Delete recursivo de links, verificando Junction e CSV durante a operação.
+
+O journal e temporários de exclusão bloqueiam os fluxos de gravação e o instalador v1.2. Versões antigas não conhecem todos esses estados; não abrir scripts arquivados diretamente para contornar um bloqueio. O backup do CSV não é backup da base fisicamente excluída.
+
+A atualização aceita somente os hashes conhecidos, arquiva scripts/atalho antes de publicar, mantém o lock e preserva configuração reconhecida. A detecção de gerenciadores por CommandLine é complementar: a ausência de um processo identificado não prova ausência de sessões, comandos indiretos ou executáveis externos. Fechamento de todas as instâncias e janela de manutenção continuam obrigatórios. Scripts modificados e atalhos fora do contrato exigem intervenção, sem sobrescrita automática.
+
+Falhas de energia/processo reais, corridas com programas externos e recuperação manual de toda combinação parcial não estão cobertas por uma garantia transacional. SHA-256 detecta divergência perante uma referência confiável; não substitui assinatura digital ou procedência do pacote.
+
+## Adendo dos atalhos v1.2.1
+
+A atualização reconhece somente os hashes homologados de v2.1 e v2.2. ARQ CLIENTES.lnk divergente é bloqueado no preflight, antes da migração. A publicação usa temporário no diretório da área de trabalho e não sobrescreve um arquivo surgido concorrentemente. Atalho compatível mantém seus bytes; o backup é verificado antes da publicação. Os dois atalhos compartilham lock, contingência e journal, com preservação de evidências em falha. Essas proteções não constituem transação atômica entre scripts e atalhos.

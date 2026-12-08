@@ -1,43 +1,40 @@
-# Manutenção e publicação no GitHub
+# Manutenção, integridade e distribuição
 
 [Voltar ao README](../README.md)
 
-## Organização
+## Componentes da v2.2.1
 
-Scripts na raiz para manter dependência por `$PSScriptRoot`, documentação em `docs/`, diagramas SVG e fontes DOT em `docs/assets/`. O histórico original é referência arquivada, não especificação vigente. `SHA256_PS1.txt` corresponde ao pacote homologado; preserve os bytes dos scripts (inclusive BOM e finais de linha). Não edite hashes para contornar falha de integridade. O instalador também contém hashes esperados dos dois scripts que distribui.
+Gerenciador v2.2.1, instalador v1.2.1 e resolvedor INI-F v0.1. Os três PS1 ficam na raiz; a dependência usa PSScriptRoot. Gerenciador, instalador e testes usam UTF-8 com BOM e CRLF. O resolvedor mantém seu formato original UTF-8 sem BOM e LF; `.gitattributes` preserva os bytes dos PS1. A baseline v2.1 permanece no histórico Git; `docs/historico/` não deve ser reescrito como especificação atual.
 
-## Verificar integridade
+Pacote local: `dist/CCP_TROCA_ARQ_AFM3000_v2.2.1_Instalador_v1.2.1.zip`. Contém somente os três scripts, SHA256_PS1.txt, README, CHANGELOG, CONTRIBUTING, SECURITY e docs. Não contém bases, estado operacional ou scripts antigos de cliente. A criação do ZIP não constitui publicação.
+
+## Ordem obrigatória dos hashes
+
+1. Finalizar o gerenciador v2.2.1 e conferir que o resolvedor v0.1 permanece inalterado.
+2. Calcular SHA-256 desses dois arquivos e atualizar o mapa `$hashes` do instalador.
+3. Preservar `$hashesAnteriores` com os hashes homologados da v2.1 e v2.2, sem recalculá-los a partir de arquivos divergentes.
+4. Finalizar o instalador e calcular seu SHA-256.
+5. Gerar SHA256_PS1.txt com os três scripts; não há hash autorreferente embutido no instalador.
+6. Criar o ZIP e verificar os hashes dos bytes arquivados contra o manifesto.
 
 ```powershell
-Get-ChildItem -LiteralPath . -Filter '*.ps1' -File | Get-FileHash -Algorithm SHA256 | Format-Table -AutoSize
+Get-ChildItem -LiteralPath . -Filter '*.ps1' -File | Get-FileHash -Algorithm SHA256
 ```
 
-Compare com SHA256_PS1.txt e com a release confiável. Hash não é assinatura digital nem prova de autoria.
+Hash não substitui assinatura digital nem comprova procedência. Nunca alterar hashes para aceitar um arquivo anterior modificado.
 
-## Publicar
+## Testes e revisão
 
-1. Revisar autorização corporativa, licença e conteúdo. Criar repositório privado vazio, por exemplo `ccp-troca-arq-afm3000`.
-2. Extrair o ZIP de documentação/repositório; entrar na pasta raiz.
-3. Executar os comandos abaixo substituindo a URL pela URL real do repositório.
+O repositório contém `tests/Test-ExclusaoFisica.ps1`, `tests/Test-AjustesCadastroSelecao.ps1`, `tests/Test-InstaladorV12.ps1` e `tests/Test-Integridade.ps1`. Executar em Windows PowerShell 5.1. O teste do instalador requer WScript.Shell/COM, volume local NTFS para fixtures e checkout Git contendo a baseline v2.1. A fixture v2.2 reverte somente nome/rótulo da v2.2.1 e só é aceita se reproduzir exatamente o hash v2.2 homologado. Esses testes não acompanham o ZIP operacional.
 
-```bash
-git init -b main
-git add .
-git status
-git diff --cached --stat
-git commit -m "chore: baseline CCP Troca ARQ v2.1"
-git remote add origin <URL_DO_REPOSITORIO>
-git push -u origin main
-git tag -a v2.1 -m "Gerenciador v2.1 - Instalador v1.1"
-git push origin v2.1
-```
+Testes do instalador extraem funções por AST e usam TEMP; a entrada do instalador mantém caminhos fixos de produção. Não usar o instalador como ferramenta genérica para criar ambientes de teste. Não repetir bateria funcional já homologada sem alteração de risco; documentar separadamente execução automatizada, revisão estática, confirmação do operador e limitações.
 
-A URL acima é um placeholder, não executar literalmente. Na página Releases, criar release `v2.1` e anexar o **ZIP oficial de instalação** `CCP_TROCA_ARQ_AFM3000_v2.1_Instalador_v1.1.zip` (não o ZIP de documentação), com suas notas e SHA-256. O pacote oficial é fornecido separadamente no histórico de desenvolvimento. Não gerar instalador a partir de uma pasta de dados de cliente.
+## Contingência e publicação futura
 
-## Política de evolução
+O instalador arquiva os scripts instalados e o atalho antes de publicar a atualização, sob lock e journal. Não apagar CONTINGENCIA nem pendências para desbloquear uma atualização incompleta. Suporte deve analisar e preservar evidências; restauração de scripts não reverte exclusão física de bases.
 
-Manter versões homologadas imutáveis. Separar alterações do instalador, resolvedor e motor. Cada alteração deve descrever impacto, risco e teste. Atualizar CHANGELOG, documentação técnica e hashes (incluindo os embutidos no instalador, se os scripts distribuídos mudarem). Não há CI nem suíte automatizada homologada nesta entrega; não inventar status de testes automatizados. Em novas releases, validar sintaxe PowerShell 5.1 e executar testes Windows em ambiente isolado quando necessário.
+Nenhuma publicação foi autorizada/executada neste bloco. Para release futura, revisar autorização corporativa, privacidade, licença, evidências, hashes e conteúdo do pacote antes de criar tag/release ou enviar arquivos. Não gerar distribuição a partir de diretórios de dados de clientes. O pacote pretendido não é EXE nem multissistema.
 
-## Licença
+Não há licença pública definida. Materiais do AFM e dados de clientes não fazem parte da distribuição.
 
-Não há licença confirmada. Nenhum arquivo LICENSE foi criado para evitar atribuição de direitos sem autorização. Antes de tornar público, decidir licença e revisão jurídica/corporativa. O AFM-3000 e os dados dos clientes não integram a distribuição.
+Para validar somente o adendo, use powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tests\Test-InstaladorV12.ps1 -Only '^ADENDO'. O filtro executa 11 cenários próprios e não repete os 48 anteriores. Test-Integridade.ps1 valida manifesto, hashes internos, os dois hashes anteriores e sintaxe. A homologação operacional das entregas v2.2/v1.2 e v2.2.1/v1.2.1 foi confirmada pelo operador em 08/12/2026. Total acumulado de 59 cenários aprovados nas respectivas etapas, sem nova execução funcional neste encerramento. Estado concluído, homologado e operacional; publicação pendente. Evidência visual, confirmação do operador e execução automatizada permanecem diferenciadas em HOMOLOGACAO.md.

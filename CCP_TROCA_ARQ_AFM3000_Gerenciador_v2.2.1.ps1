@@ -1,6 +1,6 @@
 ﻿# ============================================================================
 # Projeto : CCP_TROCA_ARQ_AFM-3000
-# Arquivo : CCP_TROCA_ARQ_AFM3000_Gerenciador_v2.1.ps1
+# Arquivo : CCP_TROCA_ARQ_AFM3000_Gerenciador_v2.2.1.ps1
 # Etapa   : 04-E/3 - Ajuste visual apos troca bidirecional
 # Autor   : Leandro Vilela / CCP
 # Ambiente: Windows PowerShell 5.1 (PowerShell 7 compativel)
@@ -27,7 +27,7 @@
 # v2.1 RC3.1: limpa selecao apos sucesso e informa a loja ativa.
 # v2.1 RC3.2: excecao nominal ABCFARMA.DAT somente na troca.
 # v2.1 RC3.3: preserva BasePath explicito ao carregar INI-F.
-# v2.1 FINAL: menu liberado; troca real exige -HabilitarTroca e confirmacao.
+# v2.2: exclusao cadastral/fisica e renumeracao; motor homologado em 08/12/2026.
 # Nao cria/edita arquivo INI e preserva caminho manual existente.
 # A troca modifica somente o Junction, arquivo de contingencia, lock e logs.
 # Nao altera CSV, AFM7000.DAT nem o conteudo fisico das bases.
@@ -171,6 +171,428 @@ function Save-LojaCadastro {
             [System.IO.File]::Delete($temp)
         }
     }
+}
+
+# Bloco A: somente CSV; nao modifica pastas, INIs ou Junction.
+function Assert-NoCadastroPending {
+    param([string]$Base)
+    $config = Join-Path (Join-Path $Base 'TROCA_ARQ') 'CONFIG'
+    foreach ($entry in @(Get-ChildItem -LiteralPath $config -Force -ErrorAction Stop)) {
+        if ($entry.Name -in @('troca_pendente.txt','instalacao_pendente.txt','exclusao_pendente.txt')) {
+            throw ('Pendencia existente: ' + $entry.FullName)
+        }
+    }
+    if (@(Get-ChildItem -LiteralPath $Base -Force -ErrorAction Stop |
+        Where-Object { $_.Name -like '_CCP_TROCA_*' }).Count -gt 0) {
+        throw 'Auxiliares de troca existentes. Conferencia manual necessaria.'
+    }
+    $clientes = Join-Path $Base 'ARQ-CLIENTES'
+    Assert-PhysicalSwitchPath -Path $clientes
+    if (@(Get-ChildItem -LiteralPath $clientes -Force -ErrorAction Stop |
+        Where-Object { $_.Name -like '_CCP_EXCLUSAO_*' }).Count -gt 0) {
+        throw 'Temporario de exclusao existente. Use V e preserve as evidencias.'
+    }
+}
+
+function Enter-CadastroLock {
+    param([string]$Base)
+    $troca = Join-Path $Base 'TROCA_ARQ'
+    $config = Join-Path $troca 'CONFIG'
+    foreach ($path in @($Base,$troca,$config)) { Assert-PhysicalSwitchPath -Path $path }
+    $entries = @(Get-ChildItem -LiteralPath $config -Force -ErrorAction Stop |
+        Where-Object { $_.Name -ieq 'troca_execucao.lock' })
+    if ($entries.Count -gt 0 -and ($entries[0].PSIsContainer -or (Test-ReparsePoint -Item $entries[0]))) {
+        throw 'Lock deve ser arquivo fisico comum.'
+    }
+    return [IO.File]::Open((Join-Path $config 'troca_execucao.lock'),
+        [IO.FileMode]::OpenOrCreate,[IO.FileAccess]::ReadWrite,[IO.FileShare]::None)
+}
+
+function Get-ExclusaoCadastroPlan {
+    param([string]$Base,[string]$Cnpj)
+    Assert-NoCadastroPending -Base $Base
+    $map = Join-Path (Join-Path $Base 'TROCA_ARQ') 'lojas_map.csv'
+    $item = Get-Item -LiteralPath $map -Force -ErrorAction Stop
+    if ($item.PSIsContainer -or (Test-ReparsePoint -Item $item)) { throw 'CSV deve ser arquivo fisico comum.' }
+    $original = [IO.File]::ReadAllBytes($map)
+    $lojas = @(Read-LojaMap -MapPath $map)
+    if ([Convert]::ToBase64String($original) -cne [Convert]::ToBase64String([IO.File]::ReadAllBytes($map))) {
+        throw 'CSV mudou durante a leitura.'
+    }
+    $alvo = @($lojas | Where-Object { $_.CNPJ -ceq $Cnpj })
+    if ($alvo.Count -ne 1) { throw 'CNPJ selecionado nao consta de forma unica no CSV atual.' }
+    $current = Get-CurrentArq -ArqPath (Join-Path $Base 'ARQ')
+    if ($current.Tipo -cne 'JUNCTION') { throw 'ARQ nao e Junction valido.' }
+    $status = @(Get-LojaStatus -Lojas $lojas -ClientsPath (Join-Path $Base 'ARQ-CLIENTES') -Current $current)
+    $ativas = @($status | Where-Object { $_.STATUS -ceq 'ATIVA' })
+    if ($ativas.Count -ne 1) { throw 'Nao foi possivel comprovar uma unica loja ativa.' }
+    if ($ativas[0].CNPJ -ceq $Cnpj) { throw 'Exclusao da loja ativa bloqueada.' }
+    $null = Assert-INI-PastaFisica -Path $current.Destino
+    $restantes = @($lojas | Where-Object { $_.CNPJ -cne $Cnpj } | Sort-Object { [int]$_.LOJA })
+    if ($restantes.Count -lt 1 -or $restantes.Count -gt 99) { throw 'Quantidade invalida para renumeracao.' }
+    $novo = @()
+    for ($i=0; $i -lt $restantes.Count; $i++) {
+        $novo += [PSCustomObject]@{ LOJA=('{0:D2}' -f ($i+1)); CNPJ=$restantes[$i].CNPJ; NOME=$restantes[$i].NOME }
+    }
+    return [PSCustomObject]@{ MapPath=$map; Original=$original; Loja=$alvo[0]; NovasLojas=$novo; DestinoAtivo=$current.Destino }
+}
+
+function Save-LojaMapReorganizado {
+    param([string]$MapPath,[byte[]]$Original,[object[]]$Lojas,[string]$BackupPath)
+    $temp = $MapPath + '.tmp_' + [Guid]::NewGuid().ToString('N')
+    $bytes = ConvertTo-LojaMapBytes -Lojas $Lojas
+    try {
+        [IO.File]::WriteAllBytes($temp,$bytes)
+        $conferidos = @(Read-LojaMap -MapPath $temp)
+        if ($conferidos.Count -ne $Lojas.Count) { throw 'Quantidade inesperada no CSV temporario.' }
+        for ($i=0; $i -lt $Lojas.Count; $i++) {
+            if ($conferidos[$i].LOJA -cne ('{0:D2}' -f ($i+1)) -or
+                $conferidos[$i].CNPJ -cne $Lojas[$i].CNPJ -or $conferidos[$i].NOME -cne $Lojas[$i].NOME) {
+                throw 'Conteudo inesperado no CSV temporario.'
+            }
+        }
+        $item = Get-Item -LiteralPath $MapPath -Force -ErrorAction Stop
+        if ($item.PSIsContainer -or (Test-ReparsePoint -Item $item)) { throw 'CSV deixou de ser arquivo fisico comum.' }
+        if ([Convert]::ToBase64String([IO.File]::ReadAllBytes($MapPath)) -cne [Convert]::ToBase64String($Original)) {
+            throw 'CSV alterado por outra operacao. Exclusao cancelada.'
+        }
+        [IO.File]::Replace($temp,$MapPath,$BackupPath)
+    }
+    finally { if ([IO.File]::Exists($temp)) { [IO.File]::Delete($temp) } }
+}
+
+# Bloco B: journal proprio; V nunca retoma a remocao automaticamente.
+function Get-ExclusaoEntry {
+    param([string]$Path)
+    $parent = [IO.Path]::GetDirectoryName($Path)
+    if (-not [IO.Directory]::Exists($parent)) { return $null }
+    return Get-ChildItem -LiteralPath $parent -Force -ErrorAction Stop |
+        Where-Object { $_.Name -ieq [IO.Path]::GetFileName($Path) }
+}
+
+function Get-ExclusaoHash {
+    param([byte[]]$Bytes)
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try { return ([BitConverter]::ToString($sha.ComputeHash($Bytes))).Replace('-','') }
+    finally { $sha.Dispose() }
+}
+
+function ConvertTo-LojaMapBytes {
+    param([object[]]$Lojas)
+    $linhas = @('LOJA,CNPJ,NOME') + @($Lojas | Select-Object LOJA,CNPJ,NOME |
+        ConvertTo-Csv -NoTypeInformation -Delimiter ',' | Select-Object -Skip 1)
+    return ,((New-Object Text.UTF8Encoding($false)).GetBytes(($linhas -join "`r`n") + "`r`n"))
+}
+
+function Get-ExclusaoFisicaPlan {
+    param([string]$Base,[object]$CadastroPlan)
+    $res = Resolve-PastaFisicaINI-F -Base $Base -Identificador $CadastroPlan.Loja.CNPJ
+    $fisica = Assert-INI-PastaFisica -Path $res.PastaArq
+    $clientes = ConvertTo-NormalizedPath -Path (Join-Path $Base 'ARQ-CLIENTES')
+    if ((ConvertTo-NormalizedPath -Path (Split-Path -Parent (Split-Path -Parent $fisica.Caminho))) -ine $clientes -or
+        $fisica.CNPJLogico -cne $CadastroPlan.Loja.CNPJ) { throw 'Alvo fora da ARQ-CLIENTES esperada.' }
+    Assert-ExpectedJunction -Path (Join-Path $Base 'ARQ') -ExpectedTarget $CadastroPlan.DestinoAtivo
+    if ($fisica.Caminho -ieq $CadastroPlan.DestinoAtivo) { throw 'Base ativa nao pode ser excluida.' }
+    $running = @(Get-Process -Name @('GER-AFM','BOCA_CXA','GERENCIA','AFM','AFM3000','BOCA') -ErrorAction SilentlyContinue)
+    if ($running.Count -gt 0) { throw 'Feche os processos AFM antes da exclusao fisica.' }
+    # Sem excecao ABCFARMA.DAT. Recusa tambem links internos.
+    $null = Test-ExclusiveAccess -DirectoryPath $fisica.Caminho
+    return $fisica.Caminho
+}
+
+function Write-ExclusaoJournal {
+    param([string]$Path,[object]$Record,[switch]$Create)
+    $bytes = (New-Object Text.UTF8Encoding($false)).GetBytes(($Record | ConvertTo-Json -Compress) + "`r`n")
+    $temp = $Path + '.tmp_' + [Guid]::NewGuid().ToString('N')
+    $stream = $null
+    try {
+        $stream = [IO.File]::Open($temp,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
+        $stream.Write($bytes,0,$bytes.Length)
+        $stream.Flush($true)
+        $stream.Dispose(); $stream=$null
+        if ($Create) { [IO.File]::Move($temp,$Path) }
+        else {
+            $item = Get-ExclusaoEntry -Path $Path
+            if ($null -eq $item -or $item.PSIsContainer -or (Test-ReparsePoint -Item $item)) { throw 'Journal ausente ou invalido.' }
+            $old = [IO.File]::ReadAllText($Path) | ConvertFrom-Json
+            if ($old.ID -cne $Record.ID) { throw 'Journal pertence a outra operacao.' }
+            # PS 5.1 converte null em string vazia neste overload; usar backup explicito.
+            $previous = $Path + '.prev_' + [Guid]::NewGuid().ToString('N')
+            [IO.File]::Replace($temp,$Path,$previous)
+            [IO.File]::Delete($previous)
+        }
+    }
+    finally {
+        if ($null -ne $stream) { $stream.Dispose() }
+        if ([IO.File]::Exists($temp)) { [IO.File]::Delete($temp) }
+    }
+}
+
+function Assert-ExclusaoTemporary {
+    param([string]$Base,[object]$Record)
+    $clientes = Join-Path $Base 'ARQ-CLIENTES'
+    if ($Record.ID -cnotmatch '^[0-9a-f]{32}$' -or
+        $Record.TEMPORARIO -ine (ConvertTo-NormalizedPath -Path (Join-Path $clientes ('_CCP_EXCLUSAO_' + $Record.ID)))) {
+        throw 'Temporario fora do caminho autorizado.'
+    }
+    foreach ($path in @($Base,$clientes,$Record.TEMPORARIO)) { Assert-PhysicalSwitchPath -Path $path }
+    Assert-ExpectedJunction -Path (Join-Path $Base 'ARQ') -ExpectedTarget $Record.ATIVA
+    if ($Record.ATIVA -ieq $Record.TEMPORARIO -or $Record.ATIVA.StartsWith($Record.TEMPORARIO + '\',[StringComparison]::OrdinalIgnoreCase)) {
+        throw 'Temporario contem a base ativa.'
+    }
+}
+
+function Move-ExclusaoDirectory {
+    param([string]$Source,[string]$Destination)
+    [IO.Directory]::Move($Source,$Destination)
+}
+
+function Remove-ExclusaoTemporary {
+    param([string]$Base,[object]$Record)
+    Assert-ExclusaoTemporary -Base $Base -Record $Record
+    if ((Get-ExclusaoHash -Bytes ([IO.File]::ReadAllBytes($Record.MAPA))) -cne $Record.HASH_DEPOIS) {
+        throw 'CSV mudou antes da remocao irreversivel.'
+    }
+    $null = Test-ExclusiveAccess -DirectoryPath $Record.TEMPORARIO
+    # Enumeracao manual: nenhum Delete recursivo e nenhum seguimento de links.
+    $folders = New-Object 'Collections.Generic.List[string]'
+    $folders.Add($Record.TEMPORARIO)
+    for ($i=0; $i -lt $folders.Count; $i++) {
+        foreach ($entry in @(Get-ChildItem -LiteralPath $folders[$i] -Force -ErrorAction Stop)) {
+            if (Test-ReparsePoint -Item $entry) { throw 'Reparse point encontrado durante remocao.' }
+            if ($entry.PSIsContainer) { $folders.Add($entry.FullName); continue }
+            Assert-ExclusaoTemporary -Base $Base -Record $Record
+            $cursor = [IO.DirectoryInfo]::new($entry.DirectoryName)
+            while ($null -ne $cursor) {
+                Assert-PhysicalSwitchPath -Path $cursor.FullName
+                $cursor = $cursor.Parent
+            }
+            $fresh = Get-Item -LiteralPath $entry.FullName -Force -ErrorAction Stop
+            if ($fresh.PSIsContainer -or (Test-ReparsePoint -Item $fresh)) { throw 'Arquivo mudou durante remocao.' }
+            if ((Get-ExclusaoHash -Bytes ([IO.File]::ReadAllBytes($Record.MAPA))) -cne $Record.HASH_DEPOIS) {
+                throw 'CSV mudou durante remocao irreversivel.'
+            }
+            [IO.File]::Delete($entry.FullName)
+        }
+    }
+    for ($i=$folders.Count-1; $i -ge 0; $i--) {
+        Assert-ExclusaoTemporary -Base $Base -Record $Record
+        $cursor = [IO.DirectoryInfo]::new($folders[$i])
+        while ($null -ne $cursor) {
+            Assert-PhysicalSwitchPath -Path $cursor.FullName
+            $cursor = $cursor.Parent
+        }
+        [IO.Directory]::Delete($folders[$i],$false)
+    }
+}
+
+function Invoke-ExclusaoFisica {
+    param([string]$Base,[object]$Plan,[string]$Source,[string]$BackupPath,[string]$LogPath)
+    $journal = Join-Path (Join-Path (Join-Path $Base 'TROCA_ARQ') 'CONFIG') 'exclusao_pendente.txt'
+    $id = [Guid]::NewGuid().ToString('N')
+    $record = [PSCustomObject]@{
+        VERSAO=1; ID=$id; INICIO=(Get-Date -Format s); FASE='PREPARADA'; CNPJ=$Plan.Loja.CNPJ;
+        ORIGEM=$Source; TEMPORARIO=(Join-Path (Join-Path $Base 'ARQ-CLIENTES') ('_CCP_EXCLUSAO_' + $id));
+        ATIVA=$Plan.DestinoAtivo; MAPA=$Plan.MapPath; BACKUP=$BackupPath;
+        HASH_ANTES=(Get-ExclusaoHash -Bytes $Plan.Original);
+        HASH_DEPOIS=(Get-ExclusaoHash -Bytes (ConvertTo-LojaMapBytes -Lojas $Plan.NovasLojas))
+    }
+    $journalCreated=$false; $purgeStarted=$false; $changed=$false
+    try {
+        Assert-NoCadastroPending -Base $Base
+        $confirmed = Get-ExclusaoFisicaPlan -Base $Base -CadastroPlan $Plan
+        if ($confirmed -ine $Source -or $null -ne (Get-ExclusaoEntry -Path $record.TEMPORARIO)) { throw 'Alvo ou temporario mudou.' }
+        Write-ExclusaoJournal -Path $journal -Record $record -Create
+        $journalCreated=$true
+        Move-ExclusaoDirectory -Source $Source -Destination $record.TEMPORARIO
+        Assert-ExclusaoTemporary -Base $Base -Record $record
+        $record.FASE='MOVIDA'; Write-ExclusaoJournal -Path $journal -Record $record
+        Save-LojaMapReorganizado -MapPath $Plan.MapPath -Original $Plan.Original -Lojas $Plan.NovasLojas -BackupPath $BackupPath
+        $changed=$true
+        if ((Get-ExclusaoHash -Bytes ([IO.File]::ReadAllBytes($Plan.MapPath))) -cne $record.HASH_DEPOIS -or
+            (Get-ExclusaoHash -Bytes ([IO.File]::ReadAllBytes($BackupPath))) -cne $record.HASH_ANTES) { throw 'CSV/backup nao confirmado.' }
+        $null = Read-LojaMap -MapPath $Plan.MapPath
+        $record.FASE='CSV_CONFIRMADO'; Write-ExclusaoJournal -Path $journal -Record $record
+        Assert-ExclusaoTemporary -Base $Base -Record $record
+        $record.FASE='REMOVENDO'; Write-ExclusaoJournal -Path $journal -Record $record
+        $purgeStarted=$true
+        Remove-ExclusaoTemporary -Base $Base -Record $record
+        $parent = Split-Path -Parent $Source
+        Assert-PhysicalSwitchPath -Path $parent
+        if (@(Get-ChildItem -LiteralPath $parent -Force -ErrorAction Stop).Count -eq 0) {
+            [IO.Directory]::Delete($parent,$false)
+        }
+        Assert-ExpectedJunction -Path (Join-Path $Base 'ARQ') -ExpectedTarget $Plan.DestinoAtivo
+        Write-SwitchLog -LogPath $LogPath -Message ('SUCESSO FISICO | CNPJ=' + $record.CNPJ + ' | BACKUP=' + $BackupPath)
+        $record.FASE='CONCLUIDA'; Write-ExclusaoJournal -Path $journal -Record $record
+        [IO.File]::Delete($journal)
+        return [PSCustomObject]@{ Changed=$true; Message=('Cadastro e ARQ excluidos. Backup: ' + $BackupPath) }
+    }
+    catch {
+        $falha=$_.Exception.Message
+        # Mesmo com erro em Replace, o CSV pode ter sido substituido.
+        # Jamais restaurar cadastro/base depois do inicio de remocao irreversivel.
+        try {
+            $hash = Get-ExclusaoHash -Bytes ([IO.File]::ReadAllBytes($Plan.MapPath))
+            $changed = ($hash -cne $record.HASH_ANTES)
+            if ($journalCreated -and -not $purgeStarted -and $hash -ceq $record.HASH_ANTES -and
+                $null -eq (Get-ExclusaoEntry -Path $Source) -and $null -ne (Get-ExclusaoEntry -Path $record.TEMPORARIO)) {
+                Assert-ExclusaoTemporary -Base $Base -Record $record
+                $null = Test-ExclusiveAccess -DirectoryPath $record.TEMPORARIO
+                $parent = Split-Path -Parent $Source
+                $null = Assert-INI-PastaFisica -Path $Plan.DestinoAtivo
+                Assert-PhysicalSwitchPath -Path $parent
+                Move-ExclusaoDirectory -Source $record.TEMPORARIO -Destination $Source
+                $record.FASE='REVERTIDA'; Write-ExclusaoJournal -Path $journal -Record $record
+            }
+        }
+        catch { $changed=$true; $falha += ' | Estado/reversao nao confirmado: ' + $_.Exception.Message }
+        try { Write-SwitchLog -LogPath $LogPath -Message ('ERRO FISICO | ID=' + $id + ' | FASE=' + $record.FASE + ' | ' + $falha) } catch { }
+        return [PSCustomObject]@{ Changed=$changed; Message=('Exclusao fisica nao concluida. Preserve journal, backup e bases; use V. ' + $falha) }
+    }
+}
+
+function Get-DiagnosticoExclusao {
+    param([string]$Base)
+    $path = Join-Path (Join-Path (Join-Path $Base 'TROCA_ARQ') 'CONFIG') 'exclusao_pendente.txt'
+    $result = [PSCustomObject]@{ Estado='EXCLUSAO INCONSISTENTE'; Detalhe=''; Bloqueado=$true; Encontrado=$true }
+    try {
+        foreach ($dir in @($Base,(Join-Path $Base 'TROCA_ARQ'),(Split-Path -Parent $path),(Join-Path $Base 'ARQ-CLIENTES'))) {
+            Assert-PhysicalSwitchPath -Path $dir
+        }
+        $item=Get-ExclusaoEntry -Path $path
+        if ($null -eq $item -or $item.PSIsContainer -or (Test-ReparsePoint -Item $item) -or $item.Length -gt 65536) { throw 'Journal ausente/invalido.' }
+        $r=[IO.File]::ReadAllText($path) | ConvertFrom-Json
+        if ($r.VERSAO -ne 1 -or $r.ID -cnotmatch '^[0-9a-f]{32}$' -or $r.CNPJ -cnotmatch '^[0-9]{14}$' -or
+            $r.HASH_ANTES -cnotmatch '^[0-9A-F]{64}$' -or $r.HASH_DEPOIS -cnotmatch '^[0-9A-F]{64}$' -or
+            $r.FASE -notin @('PREPARADA','MOVIDA','CSV_CONFIRMADO','REMOVENDO','REVERTIDA','CONCLUIDA')) { throw 'Campos invalidos.' }
+        $clients=ConvertTo-NormalizedPath -Path (Join-Path $Base 'ARQ-CLIENTES')
+        $parent=Split-Path -Parent $r.ORIGEM
+        $leaf=Split-Path -Leaf $parent
+        if ($leaf -cnotmatch '^[0-9]{11,14}$' -or $leaf.PadLeft(14,'0') -cne $r.CNPJ -or
+            $r.ORIGEM -ine (Join-Path (Join-Path $clients $leaf) 'ARQ') -or
+            $r.TEMPORARIO -ine (Join-Path $clients ('_CCP_EXCLUSAO_' + $r.ID)) -or
+            $r.MAPA -ine (Join-Path (Join-Path $Base 'TROCA_ARQ') 'lojas_map.csv') -or
+            $r.BACKUP -cnotmatch ('^' + [regex]::Escape($r.MAPA) + '\.bak_[0-9]{8}_[0-9]{6}_[0-9a-f]{32}$')) { throw 'Caminhos do journal invalidos.' }
+        Assert-ExpectedJunction -Path (Join-Path $Base 'ARQ') -ExpectedTarget $r.ATIVA
+        $null=Assert-INI-PastaFisica -Path $r.ATIVA
+        if ($r.ATIVA -ieq $r.ORIGEM) { throw 'Journal indica loja ativa como alvo.' }
+        foreach($p in @($r.ORIGEM,$r.TEMPORARIO)) {
+            $e=Get-ExclusaoEntry -Path $p
+            if ($null -ne $e) { Assert-PhysicalSwitchPath -Path $p }
+        }
+        $mapItem=Get-ExclusaoEntry -Path $r.MAPA
+        if ($null -eq $mapItem -or $mapItem.PSIsContainer -or (Test-ReparsePoint -Item $mapItem)) { throw 'CSV invalido.' }
+        $hash=Get-ExclusaoHash -Bytes ([IO.File]::ReadAllBytes($r.MAPA))
+        $lojas=@(Read-LojaMap -MapPath $r.MAPA)
+        $current=Get-CurrentArq -ArqPath (Join-Path $Base 'ARQ')
+        $ativas=@(Get-LojaStatus -Lojas $lojas -ClientsPath $clients -Current $current | Where-Object { $_.STATUS -ceq 'ATIVA' })
+        if ($ativas.Count -ne 1 -or $ativas[0].CNPJ -ceq $r.CNPJ) { throw 'Loja ativa nao confirmada pelo CSV.' }
+        if ($hash -ceq $r.HASH_DEPOIS) {
+            $backup=Get-ExclusaoEntry -Path $r.BACKUP
+            if ($null -eq $backup -or $backup.PSIsContainer -or (Test-ReparsePoint -Item $backup) -or
+                (Get-ExclusaoHash -Bytes ([IO.File]::ReadAllBytes($r.BACKUP))) -cne $r.HASH_ANTES) { throw 'Backup do CSV ausente ou divergente.' }
+        }
+        $origem=$null -ne (Get-ExclusaoEntry -Path $r.ORIGEM)
+        $temp=$null -ne (Get-ExclusaoEntry -Path $r.TEMPORARIO)
+        if ($hash -ceq $r.HASH_ANTES -and $origem -and -not $temp -and $r.FASE -in @('PREPARADA','REVERTIDA')) { $result.Estado='EXCLUSAO NAO EFETIVADA / REVERTIDA' }
+        elseif ($hash -ceq $r.HASH_ANTES -and -not $origem -and $temp -and $r.FASE -in @('PREPARADA','MOVIDA')) { $result.Estado='EXCLUSAO ANTES DO CSV' }
+        elseif ($hash -ceq $r.HASH_DEPOIS -and -not $origem -and $temp) { $result.Estado='EXCLUSAO COM LIMPEZA PENDENTE' }
+        elseif ($hash -ceq $r.HASH_DEPOIS -and -not $origem -and -not $temp -and $r.FASE -in @('CSV_CONFIRMADO','REMOVENDO','CONCLUIDA')) { $result.Estado='EXCLUSAO COM REGISTRO RESIDUAL' }
+        $result.Detalhe='Fase registrada: ' + $r.FASE + '. Conferir CSV, backup e estado fisico; sem recuperacao automatica.'
+    }
+    catch { $result.Detalhe='Validacao bloqueada: ' + $_.Exception.Message }
+    return $result
+}
+
+function Invoke-ExclusaoCadastro {
+    param([string]$Base,[string]$SelectedKey)
+    if ($Demo -or $SemMenu) {
+        return [PSCustomObject]@{ Changed=$false; Message='Exclusao desabilitada em Demo/SemMenu.' }
+    }
+    $lock = $null
+    $plan = $null
+    $backup = ''
+    $attempted = $false
+    $changed = $false
+    $logPath = ''
+    try {
+        if ($SelectedKey -cnotmatch '^[0-9]{2}\|([0-9]{14})$') { throw 'Selecione uma loja real com ENTER antes de usar E.' }
+        $cnpj = $matches[1]
+        $lock = Enter-CadastroLock -Base $Base
+        $plan = Get-ExclusaoCadastroPlan -Base $Base -Cnpj $cnpj
+        if (($plan.Loja.LOJA + '|' + $plan.Loja.CNPJ) -cne $SelectedKey) { throw 'Selecao desatualizada. Selecione novamente.' }
+        Write-Host ''
+        Write-Host ('  EXCLUIR: LOJA ' + $plan.Loja.LOJA + ' | ' + $cnpj + ' | ' + $plan.Loja.NOME) -ForegroundColor Yellow
+        Write-MenuKeys '  [1/C] Excluir somente cadastro  [2] Excluir cadastro e ARQ fisica  [Q] Cancelar'
+        $modo = (Read-Host '  Opcao').Trim().ToUpperInvariant()
+        if ($modo -notin @('1','C','2')) {
+            return [PSCustomObject]@{ Changed=$false; Message='Exclusao cancelada.' }
+        }
+        $fisica = ($modo -ceq '2')
+        $source = ''
+        if ($fisica) {
+            Write-Host '  MODALIDADE: EXCLUIR CADASTRO E BASE FISICA' -ForegroundColor Yellow
+            $source = Get-ExclusaoFisicaPlan -Base $Base -CadastroPlan $plan
+            Write-Host ('  ARQ A EXCLUIR DEFINITIVAMENTE: ' + $source) -ForegroundColor Yellow
+        }
+        else {
+            Write-Host '  MODALIDADE: EXCLUIR SOMENTE CADASTRO'
+            Write-Host '  Pastas e INIs serao preservados.'
+        }
+        Write-Host '  Lojas restantes serao renumeradas:'
+        foreach ($loja in $plan.NovasLojas) { Write-Host ('  ' + $loja.LOJA + ' | ' + $loja.CNPJ + ' | ' + $loja.NOME) }
+        $confirmacao = Read-Host ('  Digite somente o CNPJ completo (14 digitos): ' + $cnpj + ' (Q cancela)')
+        if ($confirmacao -cne $cnpj) {
+            return [PSCustomObject]@{ Changed=$false; Message='Exclusao cancelada.' }
+        }
+        $recheck = Get-ExclusaoCadastroPlan -Base $Base -Cnpj $cnpj
+        if ([Convert]::ToBase64String($plan.Original) -cne [Convert]::ToBase64String($recheck.Original) -or
+            $plan.DestinoAtivo -ine $recheck.DestinoAtivo) { throw 'CSV ou Junction mudou apos a previa. Selecione novamente.' }
+        $logs = Join-Path (Join-Path $Base 'TROCA_ARQ') 'LOGS'
+        Assert-PhysicalSwitchPath -Path $logs
+        $logCandidate = Join-Path $logs ('Exclusao_Lojas_' + (Get-Date -Format 'yyyy-MM-dd') + '.log')
+        $logEntries = @(Get-ChildItem -LiteralPath $logs -Force -ErrorAction Stop |
+            Where-Object { $_.Name -ieq [IO.Path]::GetFileName($logCandidate) })
+        if ($logEntries.Count -gt 0 -and ($logEntries[0].PSIsContainer -or (Test-ReparsePoint -Item $logEntries[0]))) {
+            throw 'Log deve ser arquivo fisico comum.'
+        }
+        $logPath = $logCandidate
+        $backup = $plan.MapPath + '.bak_' + (Get-Date -Format 'yyyyMMdd_HHmmss') + '_' + [Guid]::NewGuid().ToString('N')
+        $renumeracao = @($plan.NovasLojas | ForEach-Object { $_.CNPJ + '=' + $_.LOJA }) -join ';'
+        Write-SwitchLog -LogPath $logPath -Message ('INICIO | MODALIDADE=' + $modo + ' | LOJA=' + $plan.Loja.LOJA + ' CNPJ=' + $cnpj + ' | BACKUP=' + $backup + ' | NOVA_NUMERACAO=' + $renumeracao)
+        Assert-NoCadastroPending -Base $Base
+        Assert-ExpectedJunction -Path (Join-Path $Base 'ARQ') -ExpectedTarget $plan.DestinoAtivo
+        if ($fisica) {
+            return (Invoke-ExclusaoFisica -Base $Base -Plan $plan -Source $source -BackupPath $backup -LogPath $logPath)
+        }
+        $attempted = $true
+        Save-LojaMapReorganizado -MapPath $plan.MapPath -Original $plan.Original -Lojas $plan.NovasLojas -BackupPath $backup
+        $changed = $true
+        $apos = @(Read-LojaMap -MapPath $plan.MapPath)
+        if (($apos | ConvertTo-Csv -NoTypeInformation | Out-String) -cne
+            ($plan.NovasLojas | ConvertTo-Csv -NoTypeInformation | Out-String)) { throw 'Verificacao posterior do CSV falhou.' }
+        if ([Convert]::ToBase64String([IO.File]::ReadAllBytes($backup)) -cne [Convert]::ToBase64String($plan.Original)) {
+            throw 'Verificacao posterior do backup falhou.'
+        }
+        Assert-ExpectedJunction -Path (Join-Path $Base 'ARQ') -ExpectedTarget $plan.DestinoAtivo
+        Write-SwitchLog -LogPath $logPath -Message ('SUCESSO | CNPJ=' + $cnpj + ' | BACKUP=' + $backup)
+        return [PSCustomObject]@{ Changed=$true; Message=('Cadastro excluido e lojas renumeradas. Base preservada. Backup: ' + $backup) }
+    }
+    catch {
+        $falha = $_.Exception.Message
+        if ($attempted -and -not $changed) {
+            try { $changed = ([Convert]::ToBase64String([IO.File]::ReadAllBytes($plan.MapPath)) -cne [Convert]::ToBase64String($plan.Original)) }
+            catch { $changed = $true }
+        }
+        if ($logPath -ne '') {
+            try { Write-SwitchLog -LogPath $logPath -Message ('ERRO | CSV_ALTERADO_OU_INCERTO=' + $changed + ' | BACKUP=' + $backup + ' | ' + $falha) } catch { }
+        }
+        $message = if ($changed) { 'CSV alterado ou resultado incerto; confira cadastro, backup e log. ' + $falha }
+                   else { 'Exclusao bloqueada: ' + $falha }
+        return [PSCustomObject]@{ Changed=$changed; Message=$message }
+    }
+    finally { if ($null -ne $lock) { $lock.Dispose() } }
 }
 
 function Assert-INI-PastaFisica {
@@ -508,6 +930,7 @@ function Invoke-CadastroAutomatico {
             [System.IO.FileMode]::OpenOrCreate,
             [System.IO.FileAccess]::ReadWrite,
             [System.IO.FileShare]::None)
+        Assert-NoCadastroPending -Base $Base
         if ([System.IO.File]::Exists((Join-Path $config 'troca_pendente.txt'))) {
             throw 'Existe troca pendente. Resolva antes de cadastrar automaticamente.'
         }
@@ -820,55 +1243,77 @@ function Invoke-CadastroLoja {
         }
     }
 
-    Write-Host ''
-    $confirma = (Read-Host '  Digite CADASTRAR para confirmar').Trim().ToUpperInvariant()
-    if ($confirma -ne 'CADASTRAR') {
-        Write-Host '  Cadastro cancelado, sem alteracoes.' -ForegroundColor Yellow
-        return $null
-    }
+    $cadastroLock = $null
+    try {
+        if (-not $Demo) {
+            try {
+                $cadastroLock = Enter-CadastroLock -Base $Base
+                Assert-NoCadastroPending -Base $Base
+            }
+            catch {
+                Write-Host ('  CADASTRO BLOQUEADO: ' + $_.Exception.Message) -ForegroundColor Red
+                return $null
+            }
+        }
+        Write-Host ''
+        $confirma = (Read-Host '  Digite CADASTRAR para confirmar').Trim().ToUpperInvariant()
+        if ($confirma -ne 'CADASTRAR') {
+            Write-Host '  Cadastro cancelado, sem alteracoes.' -ForegroundColor Yellow
+            return $null
+        }
 
-    # Nao grava cadastro se a resolucao se tornar ausente/ambigua/mudar
-    # entre a exibicao da previa e a confirmacao.
-    if ($existeBase) {
-        try {
-            $destinoRevalidado = Resolve-PastaFisicaINI-F -Base $Base -Identificador $cnpj
-            if ($destinoRevalidado.PastaArq -ine $destino) {
-                throw 'Destino fisico mudou antes da confirmacao.'
+        if (-not $Demo) {
+            try { Assert-NoCadastroPending -Base $Base }
+            catch {
+                Write-Host ('  CADASTRO BLOQUEADO: ' + $_.Exception.Message) -ForegroundColor Red
+                return $null
             }
         }
-        catch {
-            Write-Host ('  CADASTRO BLOQUEADO: ' + $_.Exception.Message) -ForegroundColor Red
-            return $null
-        }
-    }
-    if ($null -ne $importado) {
-        try {
-            $recheck = Read-INI-CadastroPreservado -PastaArq (Split-Path -Parent $importado.Fonte) -CnpjEsperado $importado.CNPJ
-            if ($recheck.HashSHA256 -cne $importado.HashSHA256 -or
-                $recheck.NomeLoja -cne $importado.NomeLoja -or
-                $recheck.CNPJ -cne $importado.CNPJ -or
-                $recheck.NomePastaFisica -cne $importado.NomePastaFisica) {
-                throw 'Dados do INI preservado mudaram antes da confirmacao.'
+
+        # Nao grava cadastro se a resolucao se tornar ausente/ambigua/mudar
+        # entre a exibicao da previa e a confirmacao.
+        if ($existeBase) {
+            try {
+                $destinoRevalidado = Resolve-PastaFisicaINI-F -Base $Base -Identificador $cnpj
+                if ($destinoRevalidado.PastaArq -ine $destino) {
+                    throw 'Destino fisico mudou antes da confirmacao.'
+                }
+            }
+            catch {
+                Write-Host ('  CADASTRO BLOQUEADO: ' + $_.Exception.Message) -ForegroundColor Red
+                return $null
             }
         }
-        catch {
-            Write-Host ('  CADASTRO BLOQUEADO: ' + $_.Exception.Message) -ForegroundColor Red
-            return $null
+        if ($null -ne $importado) {
+            try {
+                $recheck = Read-INI-CadastroPreservado -PastaArq (Split-Path -Parent $importado.Fonte) -CnpjEsperado $importado.CNPJ
+                if ($recheck.HashSHA256 -cne $importado.HashSHA256 -or
+                    $recheck.NomeLoja -cne $importado.NomeLoja -or
+                    $recheck.CNPJ -cne $importado.CNPJ -or
+                    $recheck.NomePastaFisica -cne $importado.NomePastaFisica) {
+                    throw 'Dados do INI preservado mudaram antes da confirmacao.'
+                }
+            }
+            catch {
+                Write-Host ('  CADASTRO BLOQUEADO: ' + $_.Exception.Message) -ForegroundColor Red
+                return $null
+            }
         }
-    }
-    if ($Demo) {
-        $script:DemoCadastros += [PSCustomObject]@{
-            LOJA=$numero; CNPJ=$cnpj; NOME=$nome; STATUS='DEMO_CADASTRADA'; CAMINHO=''
+        if ($Demo) {
+            $script:DemoCadastros += [PSCustomObject]@{
+                LOJA=$numero; CNPJ=$cnpj; NOME=$nome; STATUS='DEMO_CADASTRADA'; CAMINHO=''
+            }
+            Write-Host '  DEMO: loja acrescentada somente na memoria.' -ForegroundColor Green
         }
-        Write-Host '  DEMO: loja acrescentada somente na memoria.' -ForegroundColor Green
+        else {
+            $map = Join-Path (Join-Path $Base 'TROCA_ARQ') 'lojas_map.csv'
+            $backup = Save-LojaCadastro -MapPath $map -Numero $numero -Cnpj $cnpj -Nome $nome
+            Write-Host '  CADASTRO GRAVADO. Backup do mapa:' -ForegroundColor Green
+            Write-Host ('  ' + $backup) -ForegroundColor DarkGray
+        }
+        return [PSCustomObject]@{ LOJA=$numero; CNPJ=$cnpj; NOME=$nome }
     }
-    else {
-        $map = Join-Path (Join-Path $Base 'TROCA_ARQ') 'lojas_map.csv'
-        $backup = Save-LojaCadastro -MapPath $map -Numero $numero -Cnpj $cnpj -Nome $nome
-        Write-Host '  CADASTRO GRAVADO. Backup do mapa:' -ForegroundColor Green
-        Write-Host ('  ' + $backup) -ForegroundColor DarkGray
-    }
-    return [PSCustomObject]@{ LOJA=$numero; CNPJ=$cnpj; NOME=$nome }
+    finally { if ($null -ne $cadastroLock) { $cadastroLock.Dispose() } }
 }
 
 function Get-CurrentArq {
@@ -1225,6 +1670,7 @@ function Invoke-PreValidarTroca {
     $destino = $null
     $current = $null
     try {
+        Assert-NoCadastroPending -Base $Base
         # O cadastro deve existir no CSV fisico atual. Objetos DEMO nao servem.
         $pending = Join-Path (Join-Path (Join-Path $Base 'TROCA_ARQ') 'CONFIG') 'troca_pendente.txt'
         if ([System.IO.File]::Exists($pending)) {
@@ -1434,6 +1880,7 @@ function Invoke-TrocaReal {
             [System.IO.FileMode]::OpenOrCreate,
             [System.IO.FileAccess]::ReadWrite,
             [System.IO.FileShare]::None)
+        Assert-NoCadastroPending -Base $Base
         if ([System.IO.File]::Exists($journal)) {
             throw ('Troca pendente encontrada. Nao executar nova troca. Verifique: ' + $journal)
         }
@@ -1478,6 +1925,7 @@ function Invoke-TrocaReal {
         Assert-PhysicalSwitchPath -Path (Split-Path -Parent $plan.DestinoFisico) -Description 'Pasta fisica do destino'
         Assert-PhysicalSwitchPath -Path $plan.DestinoFisico -Description 'ARQ fisico do destino'
         Assert-ExpectedJunction -Path $plan.LinkAtual -ExpectedTarget $plan.OrigemFisica
+        Assert-NoCadastroPending -Base $Base
         if ([System.IO.File]::Exists($journal)) { throw 'Outra troca pendente foi detectada.' }
 
         $id = [Guid]::NewGuid().ToString('N')
@@ -1613,6 +2061,13 @@ function Invoke-TrocaReal {
 function Get-DiagnosticoPendencia {
     param([Parameter(Mandatory=$true)][string]$Base)
 
+    $exclusao = Join-Path (Join-Path (Join-Path $Base 'TROCA_ARQ') 'CONFIG') 'exclusao_pendente.txt'
+    if ($null -ne (Get-ExclusaoEntry -Path $exclusao)) { return (Get-DiagnosticoExclusao -Base $Base) }
+    $clientes = Join-Path $Base 'ARQ-CLIENTES'
+    if ([IO.Directory]::Exists($clientes) -and @(Get-ChildItem -LiteralPath $clientes -Force -ErrorAction Stop |
+        Where-Object { $_.Name -like '_CCP_EXCLUSAO_*' }).Count -gt 0) {
+        return [PSCustomObject]@{ Estado='EXCLUSAO SEM JOURNAL'; Detalhe='Temporario de exclusao encontrado. Preservar e acionar suporte.'; Bloqueado=$true; Encontrado=$true }
+    }
     # Consulta somente leitura. Nenhum caminho e removido, renomeado ou criado.
     $config = Join-Path (Join-Path $Base 'TROCA_ARQ') 'CONFIG'
     $journal = Join-Path $config 'troca_pendente.txt'
@@ -1759,7 +2214,7 @@ function Invoke-DiagnosticoPendencia {
     }
     Write-Host ('  DETALHE  : ' + $result.Detalhe) -ForegroundColor Gray
     if ($result.Bloqueado) {
-        Write-Host '  TROCA BLOQUEADA enquanto existir registro de pendencia.' -ForegroundColor Red
+        Write-Host '  OPERACOES BLOQUEADAS enquanto existir pendencia.' -ForegroundColor Red
         Write-Host '  Nao corrigir Junctions manualmente com base apenas nesta classificacao.' -ForegroundColor Yellow
     }
     Write-Host '  Nenhum arquivo, registro ou Junction foi alterado.' -ForegroundColor DarkGray
@@ -1788,6 +2243,7 @@ function Read-UICommand {
             'P'          { return 'P' }
             'N'          { return 'N' }
             'R'          { return 'R' }
+            'E'          { return 'EXCLUIR' }
             'C'          { return 'CADASTRAR' }
             'T'          { return 'PREVALIDAR' }
             'V'          { return 'DIAGNOSTICO' }
@@ -1806,6 +2262,7 @@ function Read-UICommand {
             'P' { return 'P' }
             'N' { return 'N' }
             'R' { return 'R' }
+            'E' { return 'EXCLUIR' }
             'C' { return 'CADASTRAR' }
             'T' { return 'PREVALIDAR' }
             'V' { return 'DIAGNOSTICO' }
@@ -1870,6 +2327,13 @@ function Show-Overview {
         $junctionColor = [ConsoleColor]::Yellow
     }
     $pendingPath = Join-Path (Join-Path (Join-Path $Base 'TROCA_ARQ') 'CONFIG') 'troca_pendente.txt'
+    $exclusaoPath = Join-Path (Split-Path -Parent $pendingPath) 'exclusao_pendente.txt'
+    $exclusaoResiduo = @(Get-ChildItem -LiteralPath $clientsPath -Force -ErrorAction Stop |
+        Where-Object { $_.Name -like '_CCP_EXCLUSAO_*' }).Count -gt 0
+    if ($null -ne (Get-ExclusaoEntry -Path $exclusaoPath) -or $exclusaoResiduo) {
+        $junctionText = 'EXCLUSAO PENDENTE'
+        $junctionColor = [ConsoleColor]::Red
+    }
     if (Test-Path -LiteralPath $pendingPath) {
         $junctionText = 'TROCA PENDENTE'
         $junctionColor = [ConsoleColor]::Red
@@ -1878,7 +2342,7 @@ function Show-Overview {
     Clear-Host
     Write-Host ''
     Write-PanelTop
-    Write-PanelRow -Left 'CCP info  /  TROCA ARQ AFM-3000' -Right 'GERENCIADOR  v2.1' -LeftColor Magenta -RightColor Cyan
+    Write-PanelRow -Left 'CCP info  /  TROCA ARQ AFM-3000' -Right 'GERENCIADOR  v2.2.1' -LeftColor Magenta -RightColor Cyan
     Write-PanelRow -Left 'Controle de bases por Junction NTFS' -Right $junctionText -LeftColor White -RightColor $junctionColor
     Write-PanelBottom
 
@@ -1926,11 +2390,11 @@ function Show-Overview {
     }
     $opTroca = if ($HabilitarTroca -and -not $Demo) { '  [X] Trocar base' } else { '' }
     if ($pageCount -gt 1) {
-        Write-MenuKeys ('  [P] Anterior  [N] Proxima  [C] Cadastrar  [T] Simular troca  [V] Pendencia' + $opTroca +
+        Write-MenuKeys ('  [P] Anterior  [N] Proxima  [C] Cadastrar  [E] Excluir  [T] Simular troca  [V] Pendencia' + $opTroca +
             '  [R] Atualizar  [Q] Sair')
     }
     else {
-        Write-MenuKeys ('  [C] Cadastrar  [T] Simular troca  [V] Pendencia' + $opTroca +
+        Write-MenuKeys ('  [C] Cadastrar  [E] Excluir  [T] Simular troca  [V] Pendencia' + $opTroca +
             '  [R] Atualizar  [Q] Sair')
     }
     if (-not [string]::IsNullOrWhiteSpace($SelectedKey)) {
@@ -1967,7 +2431,7 @@ function Show-Overview {
     }
 }
 
-# v2.1 FINAL: preservar RC3.3 e anteriores.
+# v2.2: preservar motor homologado dos Blocos A, B e C.
 # Sem -HabilitarTroca, a troca efetiva continua desabilitada.
 
 try {
@@ -1975,6 +2439,7 @@ try {
     $currentPage = $Pagina
     $focusIndex = [Math]::Max(0, (($Pagina - 1) * 10))
     $selectedKey = ''
+    $explicitSelection = $false
 
     while ($true) {
         $overview = Show-Overview -Base $base -RequestedPage $currentPage `
@@ -2012,6 +2477,7 @@ try {
                         }
                     }
                     $selectedKey = ''
+                    $explicitSelection = $false
                     $script:LastMessage = ('Simulacao concluida. LOJA ' + $simulation.LojaOrigem.LOJA + ' permanece ativa. Junction nao alterado.')
                 }
                 else {
@@ -2031,11 +2497,35 @@ try {
             }
             else {
                 $result = Invoke-TrocaReal -Base $base -SelectedKey $selectedKey
-                if ($result) { $selectedKey = '' }
+                if ($result) {
+                    $selectedKey = ''
+                    $explicitSelection = $false
+                }
                 $script:LastMessage = if ($result) { 'Troca executada. Valide abertura do AFM na nova base.' }
                                       else { 'Troca nao concluida. Verifique as mensagens da operacao.' }
                 Write-Host ''
                 [void](Read-Host '  Pressione ENTER para voltar ao gerenciador')
+            }
+            continue
+        }
+        if ($choice -eq 'EXCLUIR') {
+            if (-not $explicitSelection) {
+                $script:LastMessage = 'Selecione explicitamente uma loja com ENTER antes de usar E.'
+                continue
+            }
+            $focusedCnpj = ''
+            if ($overview.Total -gt 0) { $focusedCnpj = [string]$overview.Stores[$focusIndex].CNPJ }
+            $exclusao = Invoke-ExclusaoCadastro -Base $base -SelectedKey $selectedKey
+            $script:LastMessage = $exclusao.Message
+            if ($exclusao.Changed) {
+                $selectedKey = ''
+                $explicitSelection = $false
+                $restantes = @(Read-LojaMap -MapPath (Join-Path (Join-Path $base 'TROCA_ARQ') 'lojas_map.csv'))
+                $focusIndex = [Math]::Max(0, [Math]::Min($focusIndex, $restantes.Count - 1))
+                for ($i=0; $i -lt $restantes.Count; $i++) {
+                    if ($restantes[$i].CNPJ -ceq $focusedCnpj) { $focusIndex=$i; break }
+                }
+                $currentPage = [int][Math]::Floor($focusIndex / [double]$overview.PageSize) + 1
             }
             continue
         }
@@ -2045,6 +2535,7 @@ try {
                 $focusIndex = $overview.Total
                 $currentPage = [int][Math]::Floor($focusIndex / [double]$overview.PageSize) + 1
                 $selectedKey = ([string]$novoCadastro.LOJA + '|' + [string]$novoCadastro.CNPJ)
+                $explicitSelection = $false
                 $script:LastMessage = if ($Demo) { 'Cadastro de demonstracao incluido em memoria.' }
                                       else { 'Cadastro de loja incluido no CSV.' }
             }
@@ -2070,6 +2561,7 @@ try {
             $focused = $overview.Stores[$focusIndex]
             # A identificacao e mantida somente na memoria desta execucao.
             $selectedKey = ([string]$focused.LOJA + '|' + [string]$focused.CNPJ)
+            $explicitSelection = $true
             continue
         }
         $step = if ($overview.TwoColumns) { 2 } else { 1 }

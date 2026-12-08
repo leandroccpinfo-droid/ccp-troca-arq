@@ -1,5 +1,26 @@
 # Histórico de versões
 
+## v2.2.1 + instalador v1.2.1 — 08/12/2026
+- **Encerramento em 08/12/2026: concluída, homologada e operacional; publicação pendente.** Operador confirmou atualização v2.1 → v2.2, reinstalação v2.2, atualização v2.2 → v2.2.1, ARQ CLIENTES com ícone 194, abertura do diretório correto e reinstalação v2.2.1 com preservação do ambiente.
+- Evidência atual: confirmação do operador, sem novas capturas fornecidas para inspeção visual independente. Figuras documentais são ilustrativas; evidências visuais históricas permanecem identificadas no registro de homologação.
+- Acumulado: **59 cenários automatizados aprovados nas respectivas etapas** (21 exclusão + 10 cadastro/seleção + 17 instalador v1.2 + 11 adendo v1.2.1). Não houve nova execução funcional neste encerramento; somente documentação e integridade do ZIP, sem alterações nos scripts ou em seus hashes.
+
+- Adendo de distribuição: atalho ARQ CLIENTES.lnk via WScript.Shell para C:\AFM-3000\ARQ-CLIENTES\, IconLocation `%SystemRoot%\System32\shell32.dll,194`.
+- Atalho criado em instalação nova, atualização e reinstalação; existente compatível preservado byte a byte. Divergência bloqueia antes da migração; concorrência, contingência e falhas integram lock/journals do instalador.
+- Atualização reconhece os hashes homologados dos gerenciadores v2.1 e v2.2; ambos são preservados em contingência antes da substituição. Gerenciador v2.2.1 muda somente nome e identificação visual; motor e resolvedor v0.1 inalterados.
+- O aceite anterior da atualização v2.1 → v2.2 e reinstalação foi ampliado pela confirmação operacional acima. A execução real foi informada pelo operador; o agente não executou instalação real.
+- Na etapa de desenvolvimento, o agente validou o adendo por sintaxe PowerShell 5.1, integridade e testes direcionados de atalhos/versões, sem repetir os 48 cenários anteriores. A homologação operacional posterior foi confirmada pelo operador. Sem commit, push ou publicação.
+
+## v2.2 + instalador v1.2 — 08/12/2026
+
+- E: exclusão cadastral ou cadastral/física por CNPJ, proteção da ativa, renumeração por ordem numérica e preservação de bases sobreviventes.
+- Temporário no mesmo volume, journal de exclusão, diagnóstico V somente leitura e bloqueios compartilhados. ABCFARMA.DAT continua exceção exclusiva da troca.
+- Confirmação exige apenas o CNPJ exato de 14 dígitos; Q cancela. M/I tratam lock/pendência localmente; T/X limpam seleção explícita após sucesso.
+- Gerenciador renomeado para v2.2; resolvedor INI-F v0.1 preservado byte a byte.
+- Instalador v1.2: instalação nova, atualização verificada da v2.1, contingência de scripts/atalho, preservação de configuração e reinstalação v2.2 sob lock.
+- Homologação funcional informada pelo operador em 08/12/2026: exclusões, pasta ausente, proteção da ativa, renumeração, recadastro, confirmação por CNPJ e troca real após renumeração.
+- Distribuição validada por testes sintéticos direcionados; entrada de produção, atualização da instalação existente e queda real de energia/processo não executadas. Evidências e limites em HOMOLOGACAO.md.
+
 ## v2.1 + instalador v1.1 — 07/12/2026
 
 - Provisionamento de instalação nova, validação NTFS, executáveis e processos por caminho; migração ARQ e cadastro LOJA 01.

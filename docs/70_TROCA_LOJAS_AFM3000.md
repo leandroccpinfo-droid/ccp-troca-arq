@@ -1,19 +1,35 @@
 # 70 — Troca de Lojas AFM-3000 — baseline vigente
 
-**Responsável:** Leandro Vilela · **Estado:** CONCLUÍDO / OPERACIONAL (com ressalvas) · **Data:** 07/12/2026
+**Responsável:** Leandro Vilela — CCP_info
+**Data:** 08/12/2026
+**Versões:** gerenciador v2.2.1; instalador v1.2.1; resolvedor INI-F v0.1 inalterado.
 
-Gerenciador v2.1, instalador v1.1, resolvedor INI-F v0.1. Pacote oficial: `CCP_TROCA_ARQ_AFM3000_v2.1_Instalador_v1.1.zip`. A versão anterior FREEZE é apenas histórica. Não reutilizar USER_ARQ, allowlist ou LOJAS como modelo vigente. A base física fica em `C:\AFM-3000\ARQ-CLIENTES`, o cadastro em `TROCA_ARQ\lojas_map.csv`, e ARQ é Junction. A instalação em `C:\TOOLSCCP\TROCA_LOJAS` cria atalho Shell32.dll,46. Instalação inicial identifica cliente, move ARQ inteira, cadastra LOJA 01 e cria marcador somente após validação. M/I atualizam CSV; A organiza ARQ solta, mediante confirmação. Troca por Junction preserva os arquivos de usuário de cada base. ABCFARMA.DAT é exceção exclusiva na troca. V somente diagnóstico. Teclas ciano, descrições brancas, loja ativa verde, seleção azul, foco ciano.
+**Estado: CONCLUÍDA, HOMOLOGADA E OPERACIONAL — publicação pendente.**
 
-## Documentação canônica complementar
+## Estado e escopo
 
-- [Arquitetura e contratos](ARQUITETURA.md)
-- [Instalação](INSTALACAO.md)
-- [Operação](OPERACAO.md)
-- [Segurança](SEGURANCA.md)
-- [Contingência](CONTINGENCIA.md)
-- [Homologação e ressalvas](HOMOLOGACAO.md)
-- [Histórico de versões](../CHANGELOG.md)
+Blocos A/B/C aprovados e homologação funcional concluída pelo operador: exclusão cadastral, física, pasta ausente, proteção da ativa, renumeração, recadastro, confirmação apenas por CNPJ e troca real após renumeração. Essa é confirmação do operador, não execução desses fluxos pelo agente em bases reais.
 
-## Checkpoint de encerramento
+Bloco D e adendo concluídos. Pacote definitivo local: `CCP_TROCA_ARQ_AFM3000_v2.2.1_Instalador_v1.2.1.zip`. Em 08/12/2026, o operador confirmou atualização v2.1 → v2.2, reinstalação v2.2, atualização v2.2 → v2.2.1, criação de ARQ CLIENTES com ícone 194, abertura do diretório correto e reinstalação v2.2.1, preservando o ambiente. Publicação pendente; sem commit, push ou publicação neste encerramento.
 
-Instalação nova final comprovada. Aceite operacional concedido pelo responsável. Rollback automático sob falha induzida dispensado; recuperação manual limitada ao 05-C; demais limitações em HOMOLOGACAO.md. Reinstalação aceita no encerramento geral, sem registro individual. Nenhum desenvolvimento adicional autorizado nesta baseline. Próximo passo: manutenção sob demanda, sem refazer a homologação integral. Fonte histórica preservada em `historico/`.
+## Contratos preservados
+
+- Windows PowerShell 5.1; troca por Junction NTFS; bases são cópias secundárias.
+- Bases em `C:\AFM-3000\ARQ-CLIENTES`; cadastro em `TROCA_ARQ\lojas_map.csv`; ARQ é Junction.
+- INI-F resolve nomes físicos de 11–14 dígitos sem renomear pastas legadas. CSV LOJA,CNPJ,NOME, CNPJ de 14 dígitos; LOJA e CNPJ únicos e nome não vazio conforme validação existente.
+- M/I registram CSV; A organiza ARQ solta com confirmação e preservação do INI. Arquivos de usuário permanecem em suas bases. ABCFARMA.DAT é exceção exclusiva na troca por Junction.
+- E exige ENTER e oferece 1/C cadastral, 2 cadastral/física e Q. Confirmação: somente CNPJ exato de 14 dígitos. Renumeração 01..NN na ordem numérica anterior, sem renomear pastas/INIs; ativa protegida.
+- Exclusão física usa temporário no mesmo volume, journal e remoção sem seguir links. Falha parcial nunca restaura cadastro para base incompleta. V somente leitura.
+- Scripts em `C:\TOOLSCCP\TROCA_LOJAS`; atualização de v2.1 ou v2.2 exige o respectivo hash homologado, preserva scripts e atalho em CONTINGENCIA, mantém configurações reconhecidas e bloqueia falhas de distribuição por journal.
+
+## Adendo de distribuição v2.2.1 / v1.2.1
+
+Atalho ARQ CLIENTES.lnk na área de trabalho, destino C:\AFM-3000\ARQ-CLIENTES\ e ícone `%SystemRoot%\System32\shell32.dll,194`, por COM WScript.Shell. Criado em instalação, atualização e reinstalação; compatível preservado e divergente bloqueado. Integra preflight, lock, contingência e journal. Somente nome/identificação do gerenciador mudaram; o motor homologado foi preservado.
+
+## Evidências e limites
+
+Acumulado de 59 cenários automatizados aprovados nas respectivas etapas (21 + 10 + 17 + 11), com sintaxe PowerShell 5.1, fixtures e atalhos sintéticos em TEMP. Não houve nova execução funcional neste encerramento. A evidência operacional atual é confirmação do operador; não foram anexadas novas capturas para inspeção visual independente. Evidências visuais históricas mantêm seu escopo; SVGs são ilustrações. Motor do gerenciador preservado no Bloco D, exceto identificação visual/nome. Não repetir a homologação funcional já aceita sem novo risco.
+
+Acesso exclusivo é momentâneo; locks coordenam a ferramenta, não todos os programas externos. Não há transação única entre CSV, pastas, scripts e atalho. Queda real de energia/processo não foi induzida e o agente não executou instalação real; a implantação/reinstalação operacional foi confirmada pelo operador. Não inferir testes novos a partir dos registros antigos de 07/12/2026.
+
+Documentação canônica: [Arquitetura](ARQUITETURA.md), [Instalação](INSTALACAO.md), [Operação](OPERACAO.md), [Segurança](SEGURANCA.md), [Contingência](CONTINGENCIA.md), [Homologação](HOMOLOGACAO.md), [Manutenção](MANUTENCAO.md) e [Histórico](../CHANGELOG.md). O material em historico/ permanece arquivado; FREEZE, USER_ARQ e allowlist não definem a baseline vigente. Multissistema e EXE não foram implementados.

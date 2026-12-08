@@ -41,3 +41,28 @@ Verifique registros e destinos reais, preserve as evidências e compare com a or
 ## Limitações de teste
 
 Classificação 05-A/B/C e registro inválido testados; recuperação manual 05-C testada. Rollback automático sob falha induzida não testado por decisão de encerramento. Não há prova de integridade binária de todos os DATs: conferências estruturais e contagens não equivalem a hash completo de bases.
+
+## Exclusão física v2.2
+
+V despacha o JSON `CONFIG\exclusao_pendente.txt` antes do diagnóstico legado. Valida campos/caminhos, Junction, CSV e backup quando aplicável. Não modifica arquivos nem retoma a remoção.
+
+| Estado apresentado | Significado observado |
+|---|---|
+| EXCLUSAO NAO EFETIVADA / REVERTIDA | CSV original, ARQ original presente e sem temporário; registro ainda bloqueia |
+| EXCLUSAO ANTES DO CSV | CSV original, ARQ no temporário e origem ausente |
+| EXCLUSAO COM LIMPEZA PENDENTE | CSV novo e temporário ainda presente, possivelmente parcial |
+| EXCLUSAO COM REGISTRO RESIDUAL | CSV novo e sem ARQ/temporário, mas journal mantido |
+| EXCLUSAO INCONSISTENTE | Registro inválido ou combinação não confirmada |
+| EXCLUSAO SEM JOURNAL | Temporário encontrado sem journal correspondente |
+
+Preserve registros e resíduos. Antes de iniciar a remoção irreversível, o código pode tentar devolver a ARQ completa somente com CSV original comprovado. Depois de remoção iniciada, não há restauração automática de base ou cadastro. A recuperação exige conferir conteúdo restante e evidências; nunca reintroduzir cadastro apontando para base incompleta. Mesmo uma reversão tratada mantém journal para análise.
+
+## Distribuição v1.2.1 interrompida (base v1.2 preservada)
+
+O instalador preserva scripts anteriores e atalho em `C:\TOOLSCCP\TROCA_LOJAS\CONTINGENCIA\v1.2.1_<data>_<GUID>`. O arquivo distribuicao.json identifica modo, atalho e argumentos. instalacao_pendente.txt referencia essa pasta; troca_pendente.txt também bloqueia por compatibilidade e pode ser classificado como inconsistente pelo diagnóstico legado.
+
+Falha antes de publicar o atalho preserva o anterior; falha depois da publicação pode deixar o atalho novo com scripts novos válidos e versões anteriores ainda na raiz. Não é uma autorização de uso: os registros continuam bloqueando. Não há rollback automático da distribuição. O suporte deve validar hashes, atalho, pasta de contingência, registros e estado do AFM antes de decidir restaurar scripts ou concluir a atualização. Não renomear bases nem restaurar CSV para resolver um problema de distribuição.
+
+V não é um reparador do instalador. Não apagar arquivos pendentes nem executar instalador antigo para contornar a proteção. Consulte INSTALACAO.md e HOMOLOGACAO.md.
+
+Adendo ARQ CLIENTES: distribuicao.json e instalacao_pendente.txt identificam também ATALHO_CLIENTES e DESTINO_CLIENTES. O atalho anterior compatível, quando existia, é preservado como ARQ_CLIENTES_anterior.lnk. Falha durante sua criação mantém os bloqueios; pode haver atalho do gerenciador atualizado e ARQ CLIENTES ausente, ou ambos criados com pendência residual. Não excluir atalhos ou registros automaticamente para liberar uso. Atalho divergente no preflight impede mudanças; deve ser tratado pelo suporte sem sobrescrita automática.

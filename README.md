@@ -1,56 +1,59 @@
 # CCP — Troca de Lojas AFM-3000
 
-**Gerenciador v2.1 · Instalador v1.1 · Resolvedor INI-F v0.1**  
-Estado: operacional no cenário homologado · 07/12/2026  
-Responsável técnico: Leandro Vilela — CCP_info
+**Gerenciador v2.2.1 · Instalador v1.2.1 · Resolvedor INI-F v0.1**
+**Estado: CONCLUÍDA, HOMOLOGADA E OPERACIONAL em 08/12/2026 — publicação pendente.** O operador confirmou atualização v2.1 → v2.2, reinstalação v2.2, atualização v2.2 → v2.2.1, criação de ARQ CLIENTES com ícone 194, abertura do diretório correto e reinstalação v2.2.1, preservando o ambiente.
 
-Ferramenta Windows para alternar bases locais do AFM-3000 utilizando Junction NTFS. Mantém as bases físicas separadas e direciona o caminho `C:\AFM-3000\ARQ` para a loja escolhida, sem copiar os DATs a cada troca.
+Evidências: confirmação operacional do operador; **59 cenários automatizados aprovados nas respectivas etapas** (21 + 10 + 17 + 11), sem nova execução funcional neste encerramento. Não foram anexadas novas capturas para inspeção visual independente; as figuras abaixo são ilustrativas. Detalhes e ressalvas em [Homologação](docs/HOMOLOGACAO.md).
 
-![Arquitetura do gerenciador](docs/assets/arquitetura.svg)
+Ferramenta Windows para alternar cópias secundárias de bases do AFM-3000 por Junction NTFS. O caminho `C:\AFM-3000\ARQ` aponta para uma base física em `ARQ-CLIENTES`; a troca não copia DATs.
 
-![Interface ilustrativa com dados fictícios](docs/assets/interface.svg)
+![Arquitetura](docs/assets/arquitetura.svg)
+![Interface ilustrativa, dados fictícios](docs/assets/interface.svg)
 
 ## Recursos
 
-- Instalação inicial com identificação pelo INI, preservação da ARQ e cadastro da LOJA 01.
-- Cadastro manual, importação de INI preservado e organização automática de ARQ recebida.
-- Pré-validação sem gravação e troca real mediante confirmação digitada.
-- Resolução de diretórios legados com zeros à esquerda; rejeição de ambiguidades.
-- Diagnóstico de contingência somente leitura, logs e backups do cadastro.
-- Atalho na área de trabalho, teclas em ciano e indicação da base ativa em verde.
+- Cadastro manual, importação de INI preservado e organização de ARQ recebida.
+- Pré-validação, troca real mediante confirmação e resolução de pastas legadas.
+- **E — Excluir:** somente cadastro ou cadastro e ARQ física; confirmação pelo CNPJ exato de 14 dígitos. Loja ativa protegida; renumeração pela ordem numérica anterior.
+- Exclusão cadastral permitida com pasta ausente; CNPJs, nomes e bases sobreviventes preservados.
+- CSV validado, backup, lock compartilhado, logs e diagnóstico de pendências somente leitura.
+- Atualização da v2.1 ou v2.2 com integridade verificada e scripts/atalhos anteriores em contingência.
+- Atalho **ARQ CLIENTES** na área de trabalho, para `C:\AFM-3000\ARQ-CLIENTES\`, ícone Shell32.dll,194; existente compatível preservado, divergente bloqueado.
 
-## Instalação rápida
+## Instalação e atualização
 
-Requer Windows PowerShell 5.1, unidade C: NTFS, AFM instalado em `C:\AFM-3000`, `GERENCIA.EXE`, `BOCA.EXE`, ARQ existente e permissões necessárias. O teste documentado foi em Windows 11; outras versões não foram homologadas nesta campanha.
+Windows PowerShell 5.1, C: NTFS, AFM instalado em `C:\AFM-3000`, GERENCIA.EXE e BOCA.EXE, permissões e backup externo recuperável. Feche AFM, gerenciador e todos os acessos às bases.
 
-**Antes de instalar:** feche AFM, gerenciador e acessos à base; confirme backup externo recuperável. Extraia todos os arquivos do pacote oficial para uma pasta local. Abra o PowerShell nessa pasta, na conta que utilizará o atalho:
+Pacote local: **CCP_TROCA_ARQ_AFM3000_v2.2.1_Instalador_v1.2.1.zip**. Extraia todo o conteúdo para uma pasta local e confira `SHA256_PS1.txt` antes de executar:
 
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File ".\Instalar_TROCA_LOJAS.ps1"
 ```
 
-Confira origem, destino e cliente. Em instalação nova, digite `INSTALAR` somente após confirmar o backup. Em ambiente já preparado, o instalador valida a estrutura sem migrar novamente a base. O atalho **CCP - Troca de Lojas AFM-3000** é criado em sua área de trabalho.
+- Instalação nova: confirme `INSTALAR`; a ARQ original é preservada por movimentação integral e cadastro inicial.
+- Atualização v2.1 ou v2.2: confirme `ATUALIZAR`. São aceitos apenas os scripts anteriores com hashes homologados. O instalador preserva dados e configuração do atalho, publica v2.2.1 e arquiva os scripts anteriores.
+- Reinstalação v2.2.1: verifica integridade e mantém dados/configurações; não repete a migração.
 
-> O instalador não instala o AFM-3000, não fornece bases de clientes e não substitui backup. Não use a ferramenta com o AFM em execução. Em caso de pendência, não abra o AFM até confirmar a estrutura física.
+A publicação dos scripts e dos dois atalhos ocorre sob lock, com cópia de contingência e registro persistente. Falhas deixam bloqueio para análise; não apague pendências para repetir a instalação. Veja [Instalação](docs/INSTALACAO.md).
 
 ## Documentação
 
 | Documento | Conteúdo |
 |---|---|
-| [Instalação](docs/INSTALACAO.md) | Requisitos, instalação nova, reinstalação e conferência |
-| [Manual de operação](docs/OPERACAO.md) | Atalhos, cadastro e troca |
-| [Arquitetura](docs/ARQUITETURA.md) | Componentes, caminhos, contratos e parâmetros |
-| [Segurança](docs/SEGURANCA.md) | Bloqueios, exceções e limites |
-| [Contingência](docs/CONTINGENCIA.md) | Estados 05-A/B/C, diagnóstico e suporte |
-| [Homologação](docs/HOMOLOGACAO.md) | Evidências, versões e limitações |
-| [Manutenção e publicação](docs/MANUTENCAO.md) | Releases, integridade e revisão |
-| [Histórico](CHANGELOG.md) | Evolução até v2.1 |
-| [Fonte técnica CCP](docs/70_TROCA_LOJAS_AFM3000.md) | Baseline atual para continuidade |
+| [Instalação](docs/INSTALACAO.md) | Instalação nova, atualização, reinstalação e contingência de scripts |
+| [Operação](docs/OPERACAO.md) | Cadastro, exclusão, renumeração e troca |
+| [Arquitetura](docs/ARQUITETURA.md) | Componentes, contratos, journals e caminhos |
+| [Segurança](docs/SEGURANCA.md) | Bloqueios, exceções e riscos residuais |
+| [Contingência](docs/CONTINGENCIA.md) | Diagnóstico somente leitura e estados parciais |
+| [Homologação](docs/HOMOLOGACAO.md) | Execuções, confirmação do operador e limites |
+| [Manutenção](docs/MANUTENCAO.md) | Integridade, pacote e publicação autorizada |
+| [Fonte técnica 70](docs/70_TROCA_LOJAS_AFM3000.md) | Referência vigente para continuidade |
+| [Histórico](CHANGELOG.md) | Evolução; documentação original preservada em `docs/historico/` |
 
-## Limitações conhecidas
+## Limitações e direitos
 
-O rollback automático sob falha induzida não foi homologado. A opção V não recupera automaticamente. O teste de recuperação manual foi restrito ao cenário residual 05-C. A execução de troca real com pendência presente não foi demonstrada diretamente na campanha isolada. Não confundir diagnóstico com recuperação. A instalação nova final foi comprovada em 07/12/2026; reinstalação foi aceita no encerramento geral, mas não há saída individual registrada.
+Locks e acesso exclusivo momentâneo não impedem novas aberturas por programas externos. Não existe transação única entre CSV, diretórios, scripts e atalho. V não recupera automaticamente. Falhas reais de processo/energia não foram induzidas. A homologação operacional informada pelo operador abrange os cenários confirmados; não certifica todas as versões Windows, permissões, processos ou falhas de disco. O agente não executou instalação real neste encerramento.
 
-## Distribuição e direitos
+ABCFARMA.DAT é exceção exclusivamente na troca por Junction; exclusão física, instalação e cadastro A exigem acesso exclusivo também a esse arquivo. Não há multissistema nem distribuição EXE.
 
-Os scripts deste repositório reproduzem a versão distribuída, sem alterações. Não foi definida licença de redistribuição; não presumir autorização de publicação pública. Não incluir arquivos proprietários do AFM nem informações de clientes. Recomenda-se repositório privado até aprovação da CCP.
+Não há licença pública de redistribuição definida. Não incluir bases, DATs, INIs, logs ou cadastros reais no repositório ou pacote. Nenhum commit, push, merge ou publicação faz parte desta entrega.

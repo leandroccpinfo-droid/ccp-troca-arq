@@ -1,69 +1,63 @@
-# Instalação e atualização
+# Instalação e atualização — instalador v1.2.1
 
 [Voltar ao README](../README.md)
 
-![Fluxo do instalador](assets/instalacao.svg)
+![Fluxo geral de instalação](assets/instalacao.svg)
 
-## Pré-requisitos
+## Requisitos
 
-| Requisito | Condição |
-|---|---|
-| Sistema | Windows com Windows PowerShell 5.1 e suporte a Junction NTFS |
-| Volume | C: em NTFS |
-| AFM | Diretório físico `C:\AFM-3000`; GERENCIA.EXE e BOCA.EXE como arquivos físicos |
-| Base | ARQ física existente na implantação inicial; Junction válido na reinstalação |
-| Identidade | `CCPinfo.ini`, seção `[Empresa]`, `NomeLoja` e `CNPJ` |
-| Permissões | Leitura, gravação, movimentação de diretórios, criação de Junction e atalho |
-| Segurança | Backup externo confirmado, AFM e outros acessos encerrados |
+Windows PowerShell 5.1, C: NTFS, `C:\AFM-3000` físico, GERENCIA.EXE e BOCA.EXE físicos e permissões de criação de Junction. Caminhos de produção permanecem fixos: AFM em `C:\AFM-3000`, scripts em `C:\TOOLSCCP\TROCA_LOJAS`. A entrada do instalador não oferece BasePath de teste.
 
-A ferramenta não fornece executáveis AFM. Execute com a conta de destino do atalho e privilégios necessários. A política Bypass vale para o processo invocado; não é alteração global da política Windows.
+Feche AFM, gerenciador e acessos externos. Confirme backup externo recuperável. Extraia o pacote completo em pasta local, verifique `SHA256_PS1.txt` e execute na conta de destino do atalho:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File ".\Instalar_TROCA_LOJAS.ps1"
+```
+
+Bypass vale apenas para esse processo. O instalador não instala o AFM nem fornece bases.
 
 ## Instalação nova
 
-1. Extraia o pacote completo. Mantenha os três PS1 na mesma pasta.
-2. Confirme backup externo e ausência de usuários. Feche o AFM e o gerenciador.
-3. Execute `powershell.exe -NoProfile -ExecutionPolicy Bypass -File ".\Instalar_TROCA_LOJAS.ps1"` na pasta extraída.
-4. Confira o cliente, CNPJ e destino. Digite exatamente `INSTALAR` para autorizar.
-5. Aguarde a mensagem `Instalacao concluida. Ambiente AFM validado.`
-6. Abra o atalho e confira LOJA 01 verde, JUNCTION OK e os comandos habilitados.
+Exige ARQ física e ambiente sem migração parcial. Lê `[Empresa]` do CCPinfo.ini e pede `INSTALAR`. Preserva o INI original, move a ARQ inteira para `ARQ-CLIENTES\<CNPJ>\ARQ`, cria o Junction, CSV LOJA 01 e initialized.flag somente após validação. A exceção ABCFARMA.DAT não se aplica.
 
-A ARQ inteira é movida para `ARQ-CLIENTES\<CNPJ>\ARQ`. O INI original é preservado; se já existir CCPinfo-ORG.ini, a identidade deve corresponder. O instalador cria o mapa, valida a nova estrutura e só então grava initialized.flag. Em seguida instala os scripts e cria o atalho.
+Depois da migração validada, distribui os dois scripts e os dois atalhos ainda sob o lock compartilhado. Uma falha nessa distribuição não desfaz a base já validada; os registros passam a exigir conferência manual antes de repetir.
 
-## Reinstalação
+## Atualização segura da v2.1 ou v2.2
 
-O instalador identifica ARQ como Junction e exige diretórios, mapa e marcador existentes. Resolve todas as lojas cadastradas e exige uma única correspondência com a base ativa. Não move novamente a ARQ nem recria CSV. Scripts ou atalhos de conteúdo/configuração divergentes bloqueiam a instalação; preserve os anteriores e trate a atualização explicitamente. Diretórios vazios compatíveis podem ser aceitos em instalação nova, mas estruturas parciais com dados são bloqueadas.
+1. O instalador valida os hashes do pacote, dos scripts instalados e o contrato do atalho antes de alterar a instalação.
+2. As versões anteriores reconhecidas são: v2.1 FINAL, SHA-256 `E1FD951602D1EF862BAA1E35287E711E8A299547892182012315A6B74595FBD0`; e v2.2, SHA-256 `AB53261E4539A7E3C1EB99591B4ABE547D49D755B2FDF340DF7A807FCD8DD9FA`. O resolvedor v0.1 deve coincidir com seu hash homologado. Scripts diferentes, links e atalhos desconhecidos bloqueiam.
+3. Confirme `ATUALIZAR`. Sob lock, o instalador revalida ambiente, pendências, integridade e atalho.
+4. Cria `CONTINGENCIA\v1.2.1_<data>_<GUID>` dentro da pasta de scripts, copiando e verificando os scripts instalados e os atalhos anteriores existentes. O registro `distribuicao.json` identifica modo, destino e configuração.
+5. Grava `CONFIG\instalacao_pendente.txt` com a referência da contingência e `troca_pendente.txt` como bloqueio de compatibilidade.
+6. Publica o gerenciador v2.2.1 e valida os hashes; prepara o atalho temporário e substitui o anterior atomicamente no diretório da área de trabalho.
+7. Após verificar a distribuição, remove da raiz de scripts somente as cópias v2.1/v2.2 previamente arquivadas e validadas. Registra o resultado e limpa os registros próprios de instalação.
 
-Não apague ARQ, ARQ-CLIENTES ou TROCA_ARQ para reinstalar. Uma falha na distribuição depois de uma migração válida pode permitir repetir o instalador, desde que a estrutura e as pendências sejam verificadas.
+Bases, CSV, Junction, INIs, initialized.flag, configurações e logs anteriores não são regravados pela atualização. O instalador acrescenta seu log. Não altera o resolvedor quando o conteúdo instalado já corresponde ao pacote. Cadastros não ativos com pasta genuinamente ausente são preservados; a loja ativa deve continuar física e única. Ambiguidades, links e estados parciais bloqueiam.
 
-## Conferência somente leitura
+## Reinstalação v2.2.1 e configuração do atalho
 
-```powershell
-Get-Item -LiteralPath 'C:\AFM-3000\ARQ' -Force | Format-List FullName,LinkType,Target
-Import-Csv -LiteralPath 'C:\AFM-3000\TROCA_ARQ\lojas_map.csv' -Encoding UTF8
-Test-Path -LiteralPath 'C:\AFM-3000\TROCA_ARQ\CONFIG\initialized.flag'
+Exige scripts v2.2.1/v0.1 íntegros e estrutura válida. Não migra novamente a ARQ nem recria CSV. Cada distribuição preserva uma contingência separada; se o atalho já está correto, mantém seus bytes.
+
+Atalho: **CCP - Troca de Lojas AFM-3000**, na área de trabalho da conta atual; executável Windows PowerShell 5.1; ícone Shell32.dll,46; pasta de trabalho `C:\TOOLSCCP\TROCA_LOJAS`.
+
+```text
+-NoProfile -ExecutionPolicy Bypass -File "C:\TOOLSCCP\TROCA_LOJAS\CCP_TROCA_ARQ_AFM3000_Gerenciador_v2.2.1.ps1" -HabilitarTroca -HabilitarCadastroAutomatico
 ```
 
-O destino deve corresponder a uma loja do mapa; tipo Junction; marcador presente. Não publique a saída sem anonimização.
+Em instalação sem atalho anterior, os switches do instalador definem essas duas habilitações, verdadeiras por padrão. Em atualização/reinstalação com atalho reconhecido, a configuração existente prevalece, inclusive habilitações desativadas; descrição e estilo de janela são preservados. Argumentos extras, ordem/configuração desconhecida, outro alvo ou outro diretório de trabalho bloqueiam; não são normalizados silenciosamente.
 
-## Atalho
+## Bloqueios e contingência
 
-- Nome: CCP - Troca de Lojas AFM-3000
-- Pasta de trabalho: `C:\TOOLSCCP\TROCA_LOJAS`
-- Executável: `%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe`
-- Ícone: `%SystemRoot%\System32\shell32.dll,46`
-- Argumentos padrão: `-NoProfile -ExecutionPolicy Bypass -File "C:\TOOLSCCP\TROCA_LOJAS\CCP_TROCA_ARQ_AFM3000_Gerenciador_v2.1.ps1" -HabilitarTroca -HabilitarCadastroAutomatico`
+Pendências de troca, instalação ou exclusão, auxiliares `_CCP_TROCA_*`, temporários `_CCP_EXCLUSAO_*`, lock ocupado e AFM em execução impedem a distribuição. A detecção nominal de gerenciadores por CommandLine é complementar ao fechamento obrigatório de todas as instâncias.
 
-O instalador aceita switches `-HabilitarTroca:$false` e `-HabilitarCadastroAutomatico:$false` para desabilitar os respectivos recursos no atalho. Divergência de configuração de atalho existente é bloqueada. Não use esse instalador para provisionar uma pasta de teste: o caminho AFM é fixo.
+Em falha, preserve registros, logs e toda a pasta CONTINGENCIA. Não execute novamente sobre pendência nem reabra o AFM sem confirmar o estado. Não existe rollback automático da distribuição: o suporte deve conferir hashes dos scripts, estado do atalho e integridade da estrutura, decidir qual versão usar e arquivar os registros após análise. Restaurar scripts não restaura bases fisicamente excluídas; não restaurar um CSV antigo cegamente.
 
-## Erros
+Os testes v1.2.1 usam funções extraídas por AST, dados sintéticos, Junctions e atalhos COM em TEMP. O agente não executou a entrada de produção nem substituiu a instalação existente nesta etapa. Em 08/12/2026, o operador confirmou atualização v2.1 → v2.2, reinstalação v2.2, atualização v2.2 → v2.2.1, criação/ícone 194/abertura correta de ARQ CLIENTES e reinstalação v2.2.1, com preservação do ambiente. A entrega está concluída, homologada e operacional, com publicação pendente; as ressalvas técnicas permanecem. Consulte [Homologação](HOMOLOGACAO.md).
 
-| Mensagem/situação | Ação |
-|---|---|
-| ARQ-CLIENTES não encontrada ao abrir gerenciador | Usar instalador v1.1, não criar pastas avulsas como solução |
-| AFM em execução ou caminho do processo não verificável | Fechar AFM e validar permissões; não finalizar à força |
-| Arquivo indisponível para acesso exclusivo | Identificar e encerrar legitimamente o acesso; não ignorar o bloqueio |
-| Estrutura parcial ou pendência | Acionar suporte; preservar registro e bases |
-| SHA256 divergente | Obter pacote íntegro; não contornar a verificação |
-| Atalho/script divergente | Preservar versão anterior; tratar atualização controlada |
+## Atalho ARQ CLIENTES — adendo v1.2.1
 
-Ver [Contingência](CONTINGENCIA.md). Não há desinstalador automático homologado; remover scripts não restaura a ARQ física.
+Na área de trabalho da conta atual, o instalador cria `ARQ CLIENTES.lnk` com destino `C:\AFM-3000\ARQ-CLIENTES\` e IconLocation `%SystemRoot%\System32\shell32.dll,194`, utilizando o mesmo WScript.Shell do atalho do gerenciador. O alvo de produção não foi alterado; nos testes usa-se o diretório correspondente da fixture em TEMP.
+
+O preflight verifica ambos os atalhos antes de qualquer migração. ARQ CLIENTES existente é compatível quando aponta para a mesma pasta, não tem argumentos e usa Shell32.dll,194; caminhos de ícone com variável de ambiente ou já expandidos são equivalentes. A barra final e diferenças de caixa do caminho são normalizadas somente para comparação. Um atalho compatível mantém seus bytes/propriedades. Alvo, ícone ou argumentos divergentes, arquivo inválido ou link/reparse point bloqueiam sem sobrescrita automática.
+
+O plano é revalidado sob lock. Se existente, o atalho é copiado/verificado como `ARQ_CLIENTES_anterior.lnk` na contingência. Se ausente, é preparado em temporário .lnk na própria área de trabalho, validado e publicado sem sobrescrever um arquivo surgido concorrentemente. Sua criação participa do mesmo journal de distribuição; falha depois da migração validada não desfaz bases e mantém pendências para suporte. As versões anteriores só saem da raiz de scripts após a publicação/verificação dos dois atalhos.
