@@ -1,7 +1,7 @@
 # CCP — Troca de Lojas AFM-3000
 
 **Gerenciador v2.2.1 · Instalador v1.2.1 · Resolvedor INI-F v0.1**
-**Estado: CONCLUÍDA, HOMOLOGADA E OPERACIONAL em 08/12/2026 — publicação pendente.** O operador confirmou atualização v2.1 → v2.2, reinstalação v2.2, atualização v2.2 → v2.2.1, criação de ARQ CLIENTES com ícone 194, abertura do diretório correto e reinstalação v2.2.1, preservando o ambiente.
+**Estado: CONCLUÍDA, HOMOLOGADA, OPERACIONAL E PUBLICADA em 08/12/2026.** O operador confirmou atualização v2.1 → v2.2, reinstalação v2.2, atualização v2.2 → v2.2.1, criação de ARQ CLIENTES com ícone 194, abertura do diretório correto e reinstalação v2.2.1, preservando o ambiente.
 
 Evidências: confirmação operacional do operador; **59 cenários automatizados aprovados nas respectivas etapas** (21 + 10 + 17 + 11), sem nova execução funcional neste encerramento. Não foram anexadas novas capturas para inspeção visual independente; as figuras abaixo são ilustrativas. Detalhes e ressalvas em [Homologação](docs/HOMOLOGACAO.md).
 
@@ -21,6 +21,12 @@ Ferramenta Windows para alternar cópias secundárias de bases do AFM-3000 por J
 - Atalho **ARQ CLIENTES** na área de trabalho, para `C:\AFM-3000\ARQ-CLIENTES\`, ícone Shell32.dll,194; existente compatível preservado, divergente bloqueado.
 
 ## Instalação e atualização
+
+### Download oficial
+
+[Baixar CCP Troca de Lojas AFM-3000 v2.2.1 FINAL](https://github.com/leandroccpinfo-droid/ccp-troca-arq-afm3000/releases/download/v2.2.1/CCP_TROCA_ARQ_AFM3000_v2.2.1_Instalador_v1.2.1.zip)
+
+[Consultar a Release v2.2.1](https://github.com/leandroccpinfo-droid/ccp-troca-arq-afm3000/releases/tag/v2.2.1)
 
 Windows PowerShell 5.1, C: NTFS, AFM instalado em `C:\AFM-3000`, GERENCIA.EXE e BOCA.EXE, permissões e backup externo recuperável. Feche AFM, gerenciador e todos os acessos às bases.
 
@@ -56,4 +62,5 @@ Locks e acesso exclusivo momentâneo não impedem novas aberturas por programas 
 
 ABCFARMA.DAT é exceção exclusivamente na troca por Junction; exclusão física, instalação e cadastro A exigem acesso exclusivo também a esse arquivo. Não há multissistema nem distribuição EXE.
 
-Não há licença pública de redistribuição definida. Não incluir bases, DATs, INIs, logs ou cadastros reais no repositório ou pacote. Nenhum commit, push, merge ou publicação faz parte desta entrega.
+Não há licença pública de redistribuição definida. Não incluir bases, DATs, INIs, logs ou cadastros reais no repositório ou pacote. 
+docs: registrar publicacao oficial da release v2.2.1
