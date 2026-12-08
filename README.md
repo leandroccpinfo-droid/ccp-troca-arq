@@ -63,4 +63,3 @@ Locks e acesso exclusivo momentâneo não impedem novas aberturas por programas 
 ABCFARMA.DAT é exceção exclusivamente na troca por Junction; exclusão física, instalação e cadastro A exigem acesso exclusivo também a esse arquivo. Não há multissistema nem distribuição EXE.
 
 Não há licença pública de redistribuição definida. Não incluir bases, DATs, INIs, logs ou cadastros reais no repositório ou pacote. 
-docs: registrar publicacao oficial da release v2.2.1
