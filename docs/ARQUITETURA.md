@@ -9,7 +9,7 @@
 | Arquivo | Responsabilidade |
 |---|---|
 | `Instalar_TROCA_LOJAS.ps1` | Provisionamento, validação AFM, distribuição e atalho |
-| `CCP_TROCA_ARQ_AFM3000_Gerenciador_v2.1.ps1` | Interface, cadastro, pré-validação, troca e diagnóstico |
+| `CCP_TROCA_ARQ_AFM3000_Gerenciador_v2.2.1.ps1` | Interface, cadastro, exclusão, renumeração, troca e diagnóstico |
 | `CCP_TROCA_ARQ_AFM3000_ResolverPasta_INI_F_v0.1.ps1` | Resolver pasta física única por identificador lógico, somente leitura |
 | `SHA256_PS1.txt` | Integridade dos três scripts |
 
@@ -34,14 +34,17 @@ C:\AFM-3000\
       initialized.flag
       troca_execucao.lock
       troca_pendente.txt          (quando pendente)
-      instalacao_pendente.txt     (quando pendente)
+      instalacao_pendente.txt     (migração ou distribuição pendente)
+      exclusao_pendente.txt       (JSON de exclusão física)
     LOGS\
       Instalacao_<id>.log
       Troca_Lojas_<yyyy-MM-dd>.log
       Cadastro_Automatico_<yyyy-MM-dd>.log
+      Exclusao_Lojas_<yyyy-MM-dd>.log
 C:\TOOLSCCP\TROCA_LOJAS\
-  CCP_TROCA_ARQ_AFM3000_Gerenciador_v2.1.ps1
+  CCP_TROCA_ARQ_AFM3000_Gerenciador_v2.2.1.ps1
   CCP_TROCA_ARQ_AFM3000_ResolverPasta_INI_F_v0.1.ps1
+  CONTINGENCIA\v1.2.1_<data>_<GUID>\ (scripts, atalho anterior e distribuicao.json)
 ```
 
 Junctions temporários de troca são irmãos de ARQ, não subdiretórios das bases: `_CCP_TROCA_ANTERIOR_<GUID>` e `_CCP_TROCA_PREPARADO_<GUID>`. O identificador tem 32 dígitos hexadecimais minúsculos. Não confundir esses links com diretórios físicos.
@@ -88,4 +91,28 @@ Resolvedor: `-BasePath`, `-CNPJ` obrigatório, `-SomenteFuncoes` para carregamen
 
 ## Limites de arquitetura
 
-Não é sincronizador FTP, não baixa backups, não é motor COBOL e não administra sessões remotas. O SyncBack, descompactador, allowlist e USER_ARQ pertencem ao histórico e não são dependências do pacote v2.1. A troca usa duas renomeações; não é transação atômica única do sistema de arquivos. Existe intervalo em que ARQ pode estar ausente. O journal e o rollback tratado reduzem o risco, mas não garantem recuperação de toda interrupção.
+Não é sincronizador FTP, não baixa backups, não é motor COBOL e não administra sessões remotas. O SyncBack, descompactador, allowlist e USER_ARQ pertencem ao histórico e não são dependências do pacote v2.2. A troca usa duas renomeações; não é transação atômica única do sistema de arquivos. Existe intervalo em que ARQ pode estar ausente. O journal e o rollback tratado reduzem o risco, mas não garantem recuperação de toda interrupção.
+
+## Exclusão e identidade na v2.2
+
+E exige seleção explícita por ENTER. CNPJ identifica a loja; LOJA é número de apresentação reorganizado por ordem numérica anterior, de 01 a NN. A chave de seleção LOJA|CNPJ é limpa após sucesso e o foco é reconciliado pelo CNPJ. T e X também limpam explicitSelection quando limpam selectedKey.
+
+Somente cadastro: reescrita integral validada, comparação concorrente, File.Replace com backup e conferência posterior. Aceita pasta ausente sem criar diretórios. Save-LojaCadastro continua exclusivo para inclusão; M/I coordenam sua gravação com o lock e tratam bloqueios localmente.
+
+Cadastro e base física: resolve CNPJ pelo INI-F, valida ancestrais, árvore física, processo e acesso exclusivo sem exceção ABCFARMA.DAT. Move somente a ARQ autorizada para `ARQ-CLIENTES\_CCP_EXCLUSAO_<GUID>` no mesmo volume; confirma CSV e backup antes da remoção manual sem seguir links. Remove o pai original somente se vazio. O Junction ativo e bases sobreviventes não são movimentados.
+
+Journal JSON `exclusao_pendente.txt`: VERSAO, ID, INICIO, FASE, CNPJ, ORIGEM, TEMPORARIO, ATIVA, MAPA, BACKUP, HASH_ANTES e HASH_DEPOIS. Fases: PREPARADA, MOVIDA, CSV_CONFIRMADO, REMOVENDO, REVERTIDA e CONCLUIDA. A gravação usa temporário, flush e substituição; não constitui transação única com diretórios. Falha anterior à remoção e com CSV original comprovado permite tentar devolver a ARQ completa. Após remoção iniciada, não se restaura cadastro para base incompleta. V somente consulta.
+
+## Distribuição v1.2
+
+A configuração de produção continua fixa. Get-DistributionPlan reconhece somente hashes homologados v2.1/v2.2 e atalhos padronizados. Initialize-Afm mantém o lock através do callback Install-Distribution, inclusive após validação de instalação existente. Os scripts e o atalho anteriores são copiados/verificados em CONTINGENCIA antes da publicação. A distribuição registra instalacao_pendente.txt e o bloqueio compatível troca_pendente.txt; o formato de instalação não é o journal de troca.
+
+Atalho é preparado no próprio diretório da área de trabalho e substituído atomicamente; switches e propriedades existentes reconhecidas são preservados. A v2.1 da raiz de scripts só é removida após distribuição validada e cópia de contingência verificada. Nenhuma rotina de atualização regrava CSV, INIs, bases ou o Junction. Logs anteriores são mantidos, com novo log da instalação. Uma falha parcial exige análise manual; não há rollback automático da distribuição.
+
+## Adendo v2.2.1 / instalador v1.2.1
+
+O gerenciador muda somente nome do arquivo e rótulo visual; funções e motor homologado permanecem idênticos. O mapa hashesAnteriores do instalador reconhece separadamente v2.1 FINAL e v2.2 pelos respectivos hashes homologados, validando e arquivando todas as versões anteriores presentes antes de removê-las da raiz.
+
+Get-ClientsShortcutPlan valida ARQ CLIENTES.lnk junto ao preflight do atalho do gerenciador. Seu alvo é a ARQ-CLIENTES da raiz AFM, sem argumentos, com ícone Shell32.dll,194. IconLocation é definido como `%SystemRoot%\System32\shell32.dll,194`; comparações aceitam expansão equivalente. Atalhos compatíveis são preservados byte a byte e copiados à contingência quando já existentes.
+
+Publish-ClientsShortcut usa o mesmo WScript.Shell, prepara o .lnk na área de trabalho e publica por movimentação sem sobrescrita. Instalação nova, atualização e reinstalação passam pela mesma rotina. O plano é revalidado sob lock; o journal de distribuição registra ATALHO_CLIENTES e DESTINO_CLIENTES. Falhas na publicação de qualquer atalho mantêm a contingência e as pendências, sem desfazer a migração de base já validada. A limpeza das versões antigas só ocorre depois dos dois atalhos.

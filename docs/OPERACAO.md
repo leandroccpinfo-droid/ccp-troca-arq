@@ -11,6 +11,7 @@
 | Setas / WASD | Mover foco (ciano) |
 | ENTER | Selecionar loja (azul), sem trocar |
 | C | Cadastro |
+| E | Excluir cadastro ou cadastro e ARQ física |
 | T | Simular troca sem gravação |
 | X | Troca real, se habilitada |
 | V | Consultar pendência, somente leitura |
@@ -44,8 +45,20 @@ No modo A, coloque uma cópia completa da base recebida na ARQ solta. Nunca copi
 
 ![Fluxo da troca](assets/troca.svg)
 
-A troca altera o Junction; não copia os arquivos de usuário entre bases. `AFM7000.DAT` permanece associado à sua própria base. Não use a regra histórica USER_ARQ como regra vigente da v2.1.
+A troca altera o Junction; não copia os arquivos de usuário entre bases. `AFM7000.DAT` permanece associado à sua própria base. Não use a regra histórica USER_ARQ como regra vigente da v2.2.
 
 ## Diagnóstico
 
 Se aparecer TROCA PENDENTE, pressione V, registre o resultado e acione suporte. V não limpa nem recupera a pendência. Não abra o AFM se a estrutura estiver indefinida. Consulte [Contingência](CONTINGENCIA.md).
+
+## Excluir e renumerar
+
+1. Feche o AFM e todos os acessos às bases. Selecione explicitamente a loja com ENTER e pressione E. Foco sozinho não autoriza exclusão.
+2. Escolha **1/C — somente cadastro** ou **2 — cadastro e ARQ física**. Q cancela. A loja ativa é bloqueada em ambas.
+3. Confira modalidade, CNPJ e lista de renumeração. Na modalidade física, confira o caminho e o aviso de exclusão definitiva. Esta opção elimina a cópia secundária e não dispõe de desfazer automático.
+4. Digite somente o **CNPJ exato de 14 dígitos**, sem prefixos, pontuação ou espaços. Q cancela. Não é validação de dígitos verificadores; é comparação com o cadastro selecionado.
+5. Confira resultado, backup e ausência de pendências. As lojas restantes recebem 01..NN pela ordem numérica anterior; CNPJs e nomes são preservados. A ativa pode mudar de número, mantendo o mesmo destino físico.
+
+Somente cadastro preserva pastas e INIs e funciona quando a pasta já está ausente. Uma base preservada pode ser recadastrada conforme o fluxo apropriado M/I; A não mescla uma pasta já existente. A exclusão física resolve nomes legados e remove somente a ARQ autorizada, incluindo seus arquivos de usuário. Arquivos irmãos são preservados; o pai só é removido se vazio.
+
+Após sucesso, seleção é limpa e foco/página são reconciliados. Em falha física, preserve journal, temporário, backup e logs; use V e acione suporte. Não restaure CSV antigo sobre uma base parcialmente removida e não remova pendência como tentativa de desbloqueio. Demo não permite exclusão real; SemMenu não inicia operações interativas.
