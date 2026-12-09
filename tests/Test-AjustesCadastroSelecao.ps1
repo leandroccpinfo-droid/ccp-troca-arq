@@ -1,7 +1,8 @@
 ﻿# Testes exclusivos dos ajustes de cadastro e selecao; sem executar bases reais.
 Set-StrictMode -Version 2.0
 $ErrorActionPreference='Stop'
-$p=Join-Path (Split-Path -Parent $PSScriptRoot) 'CCP_TROCA_ARQ_AFM3000_Gerenciador_v2.2.1.ps1'
+$p=Join-Path (Split-Path -Parent $PSScriptRoot) 'CCP_TROCA_LOJAS.ps1'
+. (Join-Path (Split-Path -Parent $PSScriptRoot) 'CCP_TROCA_ARQ_Contexto.ps1')
 $tokens=$null;$errors=$null
 $ast=[Management.Automation.Language.Parser]::ParseFile($p,[ref]$tokens,[ref]$errors)
 if(@($errors).Count){throw ($errors | Out-String)}
@@ -77,6 +78,8 @@ function Test-SelectionReset {
     function Invoke-PreValidarTroca {param($Base,$SelectedKey,[switch]$ReturnResult) return [PSCustomObject]@{Ok=$Success;LojaOrigem=[PSCustomObject]@{LOJA='01'}}}
     function Invoke-TrocaReal {param($Base,$SelectedKey) return $Success}
     function Invoke-ExclusaoCadastro {param($Base,$SelectedKey) $script:excluded++;return [PSCustomObject]@{Changed=$false;Message='MOCK'}}
+    # O consumidor AST inicializa o contexto que a entrada real resolve antes do loop.
+    $script:ContextoSistema=Resolve-SistemaContexto -BasePath $BasePath
     . ([scriptblock]::Create($main.Extent.Text))
     Assert-Adjustment ($script:states[1].Key -ne '' -and $script:states[1].Explicit) 'ENTER nao marcou selecao explicita'
     if($Success){

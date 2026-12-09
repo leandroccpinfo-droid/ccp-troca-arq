@@ -1,3 +1,13 @@
+# Operação vigente — AFM-3000 e SGL-3000
+
+Abra o atalho do sistema e confira a raiz no cabeçalho. O contexto não muda ao longo da sessão. O [manual de suporte](../README.txt) descreve comandos e parâmetros. As regras de cadastro, simulação, troca, exclusão, renumeração e diagnóstico permanecem as da v2.2.1 para cada raiz. Feche o sistema que usa a base antes das operações que exigem seu fechamento. Um processo do outro sistema comprovado pelo caminho oficial não bloqueia por si só.
+
+---
+
+## Referência histórica da v2.2.1 e anteriores
+
+O conteúdo abaixo registra o comportamento anterior. Para a v2.3.0, prevalece a seção vigente acima.
+
 # Manual de operação
 
 [Voltar ao README](../README.md)

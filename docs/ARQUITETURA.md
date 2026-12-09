@@ -1,3 +1,26 @@
+# Arquitetura vigente — v2.3.0 multissistema
+
+| Componente | Contrato |
+|---|---|
+| CCP_TROCA_LOJAS.ps1 | Interface e operações de cadastro, troca, exclusão e diagnóstico |
+| CCP_TROCA_ARQ_Contexto.ps1 | Identidade AFM/SGL, raízes oficiais, validação física de caminhos, classificação de processos |
+| CCP_TROCA_ARQ_ResolverPasta_INI_F.ps1 | INI-F v0.1. Mesmo conteúdo da versão anterior, sob nome definitivo |
+| Instalar_TROCA_LOJAS.ps1 | Detecção, provisionamento, migração de scripts e atalhos por COM, com contingência |
+
+Cada raiz oficial C:\AFM-3000 ou C:\SGL-3000 contém seu Junction ARQ, ARQ-CLIENTES, CSV, backups, logs, temporários e journals. Identificadores iguais podem coexistir. O lock troca_execucao.lock é exclusivo por raiz. A distribuição de código em C:\TOOLSCCP\TROCA_LOJAS é compartilhada.
+
+-Sistema AFM ou SGL seleciona a raiz oficial se -BasePath for omitido. Sem parâmetros o padrão é AFM. BasePath sozinho identifica uma raiz oficial ou usa AFM como contexto legado fora dela. Uma raiz personalizada física pode usar contexto explícito. Combinações conflitantes, aliases ambíguos e reparse points fora do contrato bloqueiam. O contexto permanece fixo até a saída. O gerenciador também aceita -SemMenu, -Demo, -Ascii, -Pagina, -HabilitarTroca e -HabilitarCadastroAutomatico.
+
+Processos relevantes são consultados por CIM e classificados por caminho físico. Apenas um processo comprovadamente sob a outra raiz oficial é dispensado. Caminho incerto ou consulta que falha bloqueiam. ABCFARMA.DAT conserva a exceção somente na troca por Junction.
+
+A distribuição adquire o mutex global, depois o lock exclusivo ccp_troca_arq_distribuicao.lock, as reservas dos scripts legados e os locks das raízes configuradas, seguidos pelos das novas raízes a provisionar. Os recursos são liberados em ordem inversa. Gerenciadores mantêm reserva compartilhada desde a abertura até a saída. Consulte [Segurança](SEGURANCA.md) e [Contingência](CONTINGENCIA.md).
+
+---
+
+## Referência histórica da v2.2.1 e anteriores
+
+O conteúdo abaixo registra o comportamento anterior. Para a v2.3.0, prevalece a seção vigente acima.
+
 # Arquitetura técnica
 
 [Voltar ao README](../README.md)
