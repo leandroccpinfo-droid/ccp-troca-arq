@@ -1,5 +1,12 @@
 # Histórico de versões
 
+## v2.3.0 FINAL + instalador v1.3.0 — 09/12/2026
+
+- Issue #3, branch feature/3-multissistema-v2.3. AFM e SGL usam contexto fixo, processos por caminho físico e estado isolado por raiz.
+- Instalação individual ou conjunta, atualização verificada dos legados, reinstalação, inclusão posterior e quatro atalhos.
+- Homologação operacional aprovada pelo responsável técnico. Os blocos A, B e C registraram 35, 35 e 14 aprovações. Os 84 resultados podem incluir cenários repetidos.
+- Resolvedor INI-F v0.1 preservado byte a byte. Pacote CCP_TROCA_ARQ_v2.3.0.zip preparado localmente, com publicação pendente.
+
 ## v2.2.1 + instalador v1.2.1 — 08/12/2026
 - **Encerramento em 08/12/2026: concluída, homologada e operacional; publicação pendente.** Operador confirmou atualização v2.1 → v2.2, reinstalação v2.2, atualização v2.2 → v2.2.1, ARQ CLIENTES com ícone 194, abertura do diretório correto e reinstalação v2.2.1 com preservação do ambiente.
 - Evidência atual: confirmação do operador, sem novas capturas fornecidas para inspeção visual independente. Figuras documentais são ilustrativas; evidências visuais históricas permanecem identificadas no registro de homologação.

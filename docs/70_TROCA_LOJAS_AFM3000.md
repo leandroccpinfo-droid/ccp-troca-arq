@@ -1,3 +1,19 @@
+# Fonte 70 — CCP_TROCA_ARQ
+
+Baseline vigente: gerenciador v2.3.0 FINAL, instalador v1.3.0 e resolvedor INI-F v0.1. Responsável técnico: Leandro Vilela (CCP_info), CCP Informática. Homologação operacional aprovada em 09/12/2026. Pacote final local e publicação pendente. Issue #3 na branch feature/3-multissistema-v2.3, com o nome do repositório preservado.
+
+AFM-3000 e SGL-3000 têm contextos fixos por sessão, processos identificados pelo caminho físico e dados separados por raiz. A distribuição usa C:\TOOLSCCP\TROCA_LOJAS e coordena sessões e versões legadas. Instalação individual e conjunta, atualização, reinstalação e inclusão posterior seguem o [manual de suporte](../README.txt).
+
+O pacote CCP_TROCA_ARQ_v2.3.0.zip contém somente Instalar_TROCA_LOJAS.ps1, CCP_TROCA_LOJAS.ps1, CCP_TROCA_ARQ_Contexto.ps1, CCP_TROCA_ARQ_ResolverPasta_INI_F.ps1, SHA256_PS1.txt e README.txt. O instalador fica no pacote. Os demais scripts formam a distribuição compartilhada.
+
+Foram acumulados 84 resultados aprovados nas respectivas etapas, com A 35, B 35 e C 14. O [registro de homologação](HOMOLOGACAO.md) detalha o aceite operacional informado e as limitações. Os 84 resultados não representam uma execução consolidada da versão final.
+
+---
+
+## Referência histórica da v2.2.1 e anteriores
+
+O conteúdo abaixo registra o comportamento anterior. Para a v2.3.0, prevalece a seção vigente acima.
+
 # 70 — Troca de Lojas AFM-3000 — baseline vigente
 
 **Responsável:** Leandro Vilela — CCP_info

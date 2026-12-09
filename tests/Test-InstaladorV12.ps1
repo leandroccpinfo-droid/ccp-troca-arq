@@ -5,10 +5,33 @@ Set-StrictMode -Version 2.0
 $ErrorActionPreference='Stop'
 $ProgressPreference='SilentlyContinue'
 $repo=Split-Path -Parent $PSScriptRoot
+# Esta suite reproduz a release v1.2.1, incluindo nomes historicos.
+function Get-PublishedBlob([string]$Id) {
+    $psi=New-Object Diagnostics.ProcessStartInfo
+    $psi.FileName='git'
+    $psi.Arguments='cat-file blob '+$Id
+    $psi.WorkingDirectory=$repo
+    $psi.UseShellExecute=$false
+    $psi.RedirectStandardOutput=$true
+    $proc=[Diagnostics.Process]::Start($psi)
+    $stream=New-Object IO.MemoryStream
+    try {
+        $proc.StandardOutput.BaseStream.CopyTo($stream)
+        $proc.WaitForExit()
+        if($proc.ExitCode -ne 0){throw 'Blob historico indisponivel.'}
+        return ,$stream.ToArray()
+    } finally {$stream.Dispose();$proc.Dispose()}
+}
+$published=@{
+    'Instalar_TROCA_LOJAS.ps1'=(Get-PublishedBlob '6fc7415436ce780f4dabbdb0496904f27b86e20f')
+    'CCP_TROCA_ARQ_AFM3000_Gerenciador_v2.2.1.ps1'=(Get-PublishedBlob '5017589cfa83952b70f47e3f010b2dd4cff5faed')
+    'CCP_TROCA_ARQ_AFM3000_ResolverPasta_INI_F_v0.1.ps1'=(Get-PublishedBlob '44b7b920381f140df983c3c6751e34c9bc8c68cd')
+}
 $script:functions=@{}
 foreach($file in @('CCP_TROCA_ARQ_AFM3000_ResolverPasta_INI_F_v0.1.ps1','Instalar_TROCA_LOJAS.ps1')){
     $tokens=$null;$errors=$null
-    $ast=[Management.Automation.Language.Parser]::ParseFile((Join-Path $repo $file),[ref]$tokens,[ref]$errors)
+    $text=[Text.Encoding]::UTF8.GetString($published[$file]).TrimStart([char]0xFEFF)
+    $ast=[Management.Automation.Language.Parser]::ParseInput($text,[ref]$tokens,[ref]$errors)
     if(@($errors).Count){throw ($errors|Out-String)}
     foreach($statement in $ast.EndBlock.Statements){
         if($statement -is [Management.Automation.Language.AssignmentStatementAst] -and $statement.Left.Extent.Text -in @('$gerenciador','$resolvedor','$arquivos','$hashes','$gerenciadorAnterior','$hashAnterior','$hashesAnteriores')){
@@ -68,7 +91,7 @@ function Case-D([string]$CaseName,[string]$Type,[scriptblock]$Body){
         foreach($d in @($afm,$package,$desktop)){[void][IO.Directory]::CreateDirectory($d)}
         if($Type -eq 'NOVA'){$destino=Join-Path $root 'TOOLS_PARENT\TROCA_LOJAS'}
         else{[void][IO.Directory]::CreateDirectory($destino)}
-        foreach($name in $arquivos){[IO.File]::Copy((Join-Path $repo $name),(Join-Path $package $name),$false)}
+        foreach($name in $arquivos){[IO.File]::WriteAllBytes((Join-Path $package $name),$published[$name])}
         foreach($exe in @('GERENCIA.EXE','BOCA.EXE')){[IO.File]::WriteAllText((Join-Path $afm $exe),'EXECUTAVEL SINTETICO NAO EXECUTAR')}
         $ini="[Empresa]`r`nNomeLoja=CLIENTE SINTETICO`r`nCNPJ=00012345678901`r`n"
         if($Type -eq 'NOVA'){$active=$link;[void][IO.Directory]::CreateDirectory($active)}

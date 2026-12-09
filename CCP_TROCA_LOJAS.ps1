@@ -1,7 +1,7 @@
 ﻿# ============================================================================
-# Projeto : CCP_TROCA_ARQ_AFM-3000
-# Arquivo : CCP_TROCA_ARQ_AFM3000_Gerenciador_v2.2.1.ps1
-# Etapa   : 04-E/3 - Ajuste visual apos troca bidirecional
+# Projeto : CCP_TROCA_ARQ
+# Arquivo : CCP_TROCA_LOJAS.ps1
+# Versao  : v2.3.0 FINAL - Issue #3
 # Autor   : Leandro Vilela / CCP
 # Ambiente: Windows PowerShell 5.1 (PowerShell 7 compativel)
 # ============================================================================
@@ -41,21 +41,67 @@ param(
     [switch]$Demo,
     [switch]$HabilitarTroca,
     [switch]$HabilitarCadastroAutomatico,
-    [ValidateRange(1,9999)][int]$Pagina = 1
+    [ValidateRange(1,9999)][int]$Pagina = 1,
+    [ValidateSet('AFM','SGL')][string]$Sistema
 )
 
 Set-StrictMode -Version 2.0
 $ErrorActionPreference = 'Stop'
 
-# Dependencia INI-F aprovada. Nenhuma consulta real ocorre no carregamento.
+# Issue #3 / Bloco A: contexto imutavel durante a sessao. Nao alternar pelo menu.
 if ([string]::IsNullOrWhiteSpace($PSScriptRoot)) { throw 'Pasta do script nao identificada.' }
-$resolverINI = Join-Path $PSScriptRoot 'CCP_TROCA_ARQ_AFM3000_ResolverPasta_INI_F_v0.1.ps1'
-$resolverItem = Get-Item -LiteralPath $resolverINI -Force -ErrorAction Stop
-if ($resolverItem.PSIsContainer -or (Test-Path -LiteralPath $resolverINI -PathType Container) -or
-    (($resolverItem.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -ne 0)) {
-    throw 'Resolvedor INI-F deve ser arquivo fisico comum.'
+# Contrato para o Bloco C: o atualizador abre este mesmo arquivo com
+# FileShare.None antes de substituir scripts e mantem o handle ate concluir.
+# A sessao abre antes de carregar dependencias e mantem o handle ate sair.
+$sessionPath=Join-Path $PSScriptRoot 'ccp_troca_arq_distribuicao.lock'
+$sessionEntry=Get-ChildItem -LiteralPath $PSScriptRoot -Force -ErrorAction Stop |
+    Where-Object { $_.Name -ieq 'ccp_troca_arq_distribuicao.lock' }
+if($null -ne $sessionEntry -and ($sessionEntry.PSIsContainer -or
+    ($sessionEntry.Attributes -band [IO.FileAttributes]::ReparsePoint))){
+    throw 'Lock de distribuicao deve ser arquivo fisico comum.'
 }
-. $resolverINI -BasePath $BasePath -CNPJ '00000000000000' -SomenteFuncoes
+try {
+    $sessionLease=[IO.File]::Open($sessionPath,[IO.FileMode]::OpenOrCreate,
+        [IO.FileAccess]::ReadWrite,[IO.FileShare]::ReadWrite)
+}
+catch { throw ('Nao foi possivel reservar a sessao. Confira atualizacao ou permissoes: '+$_.Exception.Message) }
+try {
+    # Evita iniciar codigo carregado antes de uma atualizacao ja concluida.
+    if (@(Get-ChildItem -LiteralPath $PSScriptRoot -Force -ErrorAction Stop |
+        Where-Object { $_.Name -ieq 'ccp_troca_arq_distribuicao_pendente.txt' }).Count -gt 0) {
+        throw 'Distribuicao compartilhada pendente. Preserve a contingencia e acione suporte.'
+    }
+    $origemCarregada=$MyInvocation.MyCommand.ScriptBlock.Ast.Extent.Text
+    if([IO.File]::ReadAllText($PSCommandPath) -cne $origemCarregada){
+        throw 'O gerenciador mudou durante a abertura. Abra novamente pelo atalho.'
+    }
+    $contextoPath=Join-Path $PSScriptRoot 'CCP_TROCA_ARQ_Contexto.ps1'
+    $contextoItem=Get-Item -LiteralPath $contextoPath -Force -ErrorAction Stop
+    if($contextoItem.PSIsContainer -or ($contextoItem.Attributes -band [IO.FileAttributes]::ReparsePoint)){
+        throw 'Definicao de contexto deve ser arquivo fisico comum.'
+    }
+    . $contextoPath
+    $contextoParametros=@{}
+    foreach($nomeParametro in @('Sistema','BasePath')){
+        if($PSBoundParameters.ContainsKey($nomeParametro)){$contextoParametros[$nomeParametro]=$PSBoundParameters[$nomeParametro]}
+    }
+    Set-Variable -Name ContextoSistema -Scope Script -Option ReadOnly -Value (Resolve-SistemaContexto @contextoParametros)
+    $BasePath=$script:ContextoSistema['BasePath']
+    Assert-ArvoreOperacionalContexto -Base $BasePath
+    # Dependencia INI-F aprovada. Nenhuma consulta real ocorre no carregamento.
+    $resolverINI = Join-Path $PSScriptRoot 'CCP_TROCA_ARQ_ResolverPasta_INI_F.ps1'
+    $resolverItem = Get-Item -LiteralPath $resolverINI -Force -ErrorAction Stop
+    if ($resolverItem.PSIsContainer -or (Test-Path -LiteralPath $resolverINI -PathType Container) -or
+        (($resolverItem.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -ne 0)) {
+        throw 'Resolvedor INI-F deve ser arquivo fisico comum.'
+    }
+    . $resolverINI -BasePath $BasePath -CNPJ '00000000000000' -SomenteFuncoes
+}
+catch {
+    $sessionLease.Dispose()
+    throw
+}
+
 
 $script:DemoCadastros = @()
 $script:LastMessage = ''
@@ -76,6 +122,7 @@ function Read-LojaMap {
     if (-not (Test-Path -LiteralPath $MapPath -PathType Leaf)) {
         throw "Mapa de lojas nao encontrado: $MapPath"
     }
+    $null=Get-CaminhoFisicoContexto -Path $MapPath
     $lines = [System.IO.File]::ReadAllLines($MapPath)
     if ($lines.Count -lt 1) { throw 'lojas_map.csv esta vazio.' }
     $header = $lines[0].TrimStart([char]0xFEFF).Trim()
@@ -176,6 +223,7 @@ function Save-LojaCadastro {
 # Bloco A: somente CSV; nao modifica pastas, INIs ou Junction.
 function Assert-NoCadastroPending {
     param([string]$Base)
+    Assert-ArvoreOperacionalContexto -Base $Base
     $config = Join-Path (Join-Path $Base 'TROCA_ARQ') 'CONFIG'
     foreach ($entry in @(Get-ChildItem -LiteralPath $config -Force -ErrorAction Stop)) {
         if ($entry.Name -in @('troca_pendente.txt','instalacao_pendente.txt','exclusao_pendente.txt')) {
@@ -196,14 +244,17 @@ function Assert-NoCadastroPending {
 
 function Enter-CadastroLock {
     param([string]$Base)
+    Assert-SistemaContexto -Base $Base
     $troca = Join-Path $Base 'TROCA_ARQ'
     $config = Join-Path $troca 'CONFIG'
-    foreach ($path in @($Base,$troca,$config)) { Assert-PhysicalSwitchPath -Path $path }
+    Assert-ArvoreOperacionalContexto -Base $Base
+    Assert-PhysicalSwitchPath -Path $config
     $entries = @(Get-ChildItem -LiteralPath $config -Force -ErrorAction Stop |
         Where-Object { $_.Name -ieq 'troca_execucao.lock' })
     if ($entries.Count -gt 0 -and ($entries[0].PSIsContainer -or (Test-ReparsePoint -Item $entries[0]))) {
         throw 'Lock deve ser arquivo fisico comum.'
     }
+    if ($entries.Count -gt 0) { $null=Get-CaminhoFisicoContexto -Path $entries[0].FullName }
     return [IO.File]::Open((Join-Path $config 'troca_execucao.lock'),
         [IO.FileMode]::OpenOrCreate,[IO.FileAccess]::ReadWrite,[IO.FileShare]::None)
 }
@@ -293,8 +344,7 @@ function Get-ExclusaoFisicaPlan {
         $fisica.CNPJLogico -cne $CadastroPlan.Loja.CNPJ) { throw 'Alvo fora da ARQ-CLIENTES esperada.' }
     Assert-ExpectedJunction -Path (Join-Path $Base 'ARQ') -ExpectedTarget $CadastroPlan.DestinoAtivo
     if ($fisica.Caminho -ieq $CadastroPlan.DestinoAtivo) { throw 'Base ativa nao pode ser excluida.' }
-    $running = @(Get-Process -Name @('GER-AFM','BOCA_CXA','GERENCIA','AFM','AFM3000','BOCA') -ErrorAction SilentlyContinue)
-    if ($running.Count -gt 0) { throw 'Feche os processos AFM antes da exclusao fisica.' }
+    Assert-ProcessosSistemaFechados -Base $Base
     # Sem excecao ABCFARMA.DAT. Recusa tambem links internos.
     $null = Test-ExclusiveAccess -DirectoryPath $fisica.Caminho
     return $fisica.Caminho
@@ -414,6 +464,7 @@ function Invoke-ExclusaoFisica {
         $null = Read-LojaMap -MapPath $Plan.MapPath
         $record.FASE='CSV_CONFIRMADO'; Write-ExclusaoJournal -Path $journal -Record $record
         Assert-ExclusaoTemporary -Base $Base -Record $record
+        Assert-ProcessosSistemaFechados -Base $Base
         $record.FASE='REMOVENDO'; Write-ExclusaoJournal -Path $journal -Record $record
         $purgeStarted=$true
         Remove-ExclusaoTemporary -Base $Base -Record $record
@@ -523,6 +574,7 @@ function Invoke-ExclusaoCadastro {
         $plan = Get-ExclusaoCadastroPlan -Base $Base -Cnpj $cnpj
         if (($plan.Loja.LOJA + '|' + $plan.Loja.CNPJ) -cne $SelectedKey) { throw 'Selecao desatualizada. Selecione novamente.' }
         Write-Host ''
+        Write-SistemaContexto -Base $Base
         Write-Host ('  EXCLUIR: LOJA ' + $plan.Loja.LOJA + ' | ' + $cnpj + ' | ' + $plan.Loja.NOME) -ForegroundColor Yellow
         Write-MenuKeys '  [1/C] Excluir somente cadastro  [2] Excluir cadastro e ARQ fisica  [Q] Cancelar'
         $modo = (Read-Host '  Opcao').Trim().ToUpperInvariant()
@@ -788,6 +840,7 @@ function Get-AutoCadastroPlan {
         [Parameter(Mandatory=$true)][string]$Base,
         [Parameter(Mandatory=$true)][AllowEmptyCollection()][object[]]$Existentes
     )
+    Assert-SistemaContexto -Base $Base
     $clientes = Join-Path $Base 'ARQ-CLIENTES'
     Assert-PhysicalSwitchPath -Path $Base -Description 'Pasta base'
     Assert-PhysicalSwitchPath -Path $clientes -Description 'ARQ-CLIENTES'
@@ -889,7 +942,7 @@ function Invoke-CadastroAutomatico {
     Write-Host ('  INI     : ' + $plano.INI)
     Write-Host '  A operacao preservara o INI, movera a pasta ARQ inteira e gravara o CSV.' -ForegroundColor Yellow
     Write-Host '  Nao substitui pastas, nao move DAT individualmente e nao troca o Junction.' -ForegroundColor Yellow
-    Write-Host '  Feche o AFM e qualquer programa que utilize esta base antes de confirmar.' -ForegroundColor Yellow
+    Write-Host ('  Feche ' + (Get-SistemaRotulo -Base $Base) + ' e qualquer programa que utilize esta base antes de confirmar.') -ForegroundColor Yellow
     $numero = (Read-Host ('  Numero da LOJA no gerenciador (01-99) [' + $sugestao + ']')).Trim()
     if ($numero.ToUpperInvariant() -eq 'Q') { return $null }
     if ($numero -eq '') { $numero = $sugestao }
@@ -922,14 +975,8 @@ function Invoke-CadastroAutomatico {
     $pastaCriada = $false
     $csvGravado = $false
     try {
-        # Mesmo lock utilizado pela troca real, para nao concorrer com o Junction.
         $config = Join-Path (Join-Path $Base 'TROCA_ARQ') 'CONFIG'
-        Assert-PhysicalSwitchPath -Path $config -Description 'CONFIG'
-        $lockPath = Join-Path $config 'troca_execucao.lock'
-        $lockStream = [System.IO.File]::Open($lockPath,
-            [System.IO.FileMode]::OpenOrCreate,
-            [System.IO.FileAccess]::ReadWrite,
-            [System.IO.FileShare]::None)
+        $lockStream = Enter-CadastroLock -Base $Base
         Assert-NoCadastroPending -Base $Base
         if ([System.IO.File]::Exists((Join-Path $config 'troca_pendente.txt'))) {
             throw 'Existe troca pendente. Resolva antes de cadastrar automaticamente.'
@@ -1072,6 +1119,7 @@ function Invoke-CadastroLoja {
     )
     Write-Host ''
     Write-Host '  NOVO CADASTRO DE LOJA' -ForegroundColor Cyan
+    Write-SistemaContexto -Base $Base
     if ($Demo) {
         Write-Host '  MODO DEMO: o cadastro sera mantido somente em memoria.' -ForegroundColor Yellow
     }
@@ -1663,6 +1711,7 @@ function Invoke-PreValidarTroca {
 
     Write-Host ''
     Write-Host '  ETAPA 04-E/1 | PRE-VALIDACAO DE TROCA (SEM GRAVACAO)' -ForegroundColor Cyan
+    Write-SistemaContexto -Base $Base
     Write-Host '  Nenhum Junction, cadastro ou DAT sera modificado.' -ForegroundColor DarkGray
     $ok = $true
     $loja = $null
@@ -1754,19 +1803,16 @@ function Invoke-PreValidarTroca {
         }
         else { Write-Host '  MARCADOR : initialized.flag encontrado.' -ForegroundColor Green }
 
-        $processNames = @('GER-AFM','BOCA_CXA','GERENCIA','AFM','AFM3000')
-        $running = @(Get-Process -Name $processNames -ErrorAction SilentlyContinue)
-        if ($running.Count -gt 0) {
-            $nomes = (@($running | Select-Object -ExpandProperty ProcessName -Unique) -join ', ')
-            Write-Host ('  BLOQUEIO : processos AFM em execucao: ' + $nomes) -ForegroundColor Red
+        $processosLiberados = $false
+        try {
+            Assert-ProcessosSistemaFechados -Base $Base
+            $processosLiberados = $true
+        }
+        catch {
+            Write-Host ('  BLOQUEIO : ' + $_.Exception.Message) -ForegroundColor Red
             $ok = $false
         }
-        else {
-            Write-Host '  PROCESSOS: nenhum da lista historica foi detectado.' -ForegroundColor Green
-        }
-
-        # Se o sistema estiver em uso, nao sondar a base por compartilhamento exclusivo.
-        if ($running.Count -eq 0) {
+        if ($processosLiberados) {
             try {
                 $nOrigem = Test-ExclusiveAccess -DirectoryPath $current.Destino -IgnorarABCFarma
                 $nDestino = Test-ExclusiveAccess -DirectoryPath $destino -IgnorarABCFarma
@@ -1838,6 +1884,12 @@ function Assert-ExpectedJunction {
 function Write-SwitchLog {
     param([string]$LogPath, [string]$Message)
     $row = (Get-Date -Format 'yyyy-MM-dd HH:mm:ss') + ' | ' + $Message + "`r`n"
+    $null=Get-CaminhoFisicoContexto -Path ([IO.Path]::GetDirectoryName($LogPath))
+    $entry=Get-ExclusaoEntry -Path $LogPath
+    if($null -ne $entry){
+        if($entry.PSIsContainer){throw "Log nao e arquivo: $LogPath"}
+        $null=Get-CaminhoFisicoContexto -Path $LogPath
+    }
     [System.IO.File]::AppendAllText($LogPath, $row, (New-Object System.Text.UTF8Encoding($false)))
 }
 
@@ -1848,6 +1900,7 @@ function Invoke-TrocaReal {
     )
     Write-Host ''
     Write-Host '  ETAPA 04-E/2 | TROCA REAL DO JUNCTION' -ForegroundColor Cyan
+    Write-SistemaContexto -Base $Base
     if (-not $HabilitarTroca -or $Demo) {
         Write-Host '  BLOQUEADO: execute sem -Demo e com -HabilitarTroca.' -ForegroundColor Yellow
         [void](Read-Host '  Pressione ENTER para voltar')
@@ -1858,7 +1911,7 @@ function Invoke-TrocaReal {
     $logs = Join-Path (Join-Path $Base 'TROCA_ARQ') 'LOGS'
     $clientes = Join-Path $Base 'ARQ-CLIENTES'
     $journal = Join-Path $config 'troca_pendente.txt'
-    $lockPath = Join-Path $config 'troca_execucao.lock'
+
     $logPath = Join-Path $logs ('Troca_Lojas_' + (Get-Date -Format 'yyyy-MM-dd') + '.log')
     $lockStream = $null
     $stage = ''
@@ -1870,20 +1923,13 @@ function Invoke-TrocaReal {
     $oldRenamed = $false
 
     try {
-        # Lock exclusivo entre instancias da propria ferramenta. Outras aplicacoes
-        # que acessam os DAT ainda precisam estar fechadas.
-        Assert-PhysicalSwitchPath -Path $Base -Description 'Pasta base'
-        Assert-PhysicalSwitchPath -Path $clientes -Description 'ARQ-CLIENTES'
-        Assert-PhysicalSwitchPath -Path $config -Description 'CONFIG'
-        Assert-PhysicalSwitchPath -Path $logs -Description 'LOGS'
-        $lockStream = [System.IO.File]::Open($lockPath,
-            [System.IO.FileMode]::OpenOrCreate,
-            [System.IO.FileAccess]::ReadWrite,
-            [System.IO.FileShare]::None)
+        $lockStream = Enter-CadastroLock -Base $Base
         Assert-NoCadastroPending -Base $Base
         if ([System.IO.File]::Exists($journal)) {
             throw ('Troca pendente encontrada. Nao executar nova troca. Verifique: ' + $journal)
         }
+
+        Assert-PhysicalSwitchPath -Path $logs -Description 'LOGS'
 
         # Primeira validacao antes de pedir confirmacao ao operador.
         $plan = Invoke-PreValidarTroca -Base $Base -SelectedKey $SelectedKey -ReturnResult
@@ -1904,7 +1950,7 @@ function Invoke-TrocaReal {
         Write-Host ('  DESTINO: ' + $plan.LojaDestino.NOME) -ForegroundColor White
         Write-Host ('  CNPJ: ' + (Format-CNPJ -Cnpj $plan.LojaDestino.CNPJ)) -ForegroundColor White
         Write-Host '  A operacao altera SOMENTE o Junction ARQ, sem copiar DATs.' -ForegroundColor Yellow
-        Write-Host '  O AFM e qualquer acesso as bases devem estar fechados.' -ForegroundColor Yellow
+        Write-Host ('  ' + (Get-SistemaRotulo -Base $Base) + ' e qualquer acesso as bases devem estar fechados.') -ForegroundColor Yellow
         $expectedText = 'TROCAR ' + $plan.LojaDestino.LOJA
         $typed = (Read-Host ('  Digite ' + $expectedText + ' para autorizar')).Trim().ToUpperInvariant()
         if ($typed -cne $expectedText) {
@@ -2049,7 +2095,7 @@ function Invoke-TrocaReal {
             Write-Host '  Nenhuma renomeacao de Junction iniciada.' -ForegroundColor Yellow
         }
         else {
-            Write-Host '  BLOQUEADO: estado nao confirmado. Nao usar AFM ate verificar ARQ.' -ForegroundColor Red
+            Write-Host ('  BLOQUEADO: estado nao confirmado. Nao usar ' + (Get-SistemaRotulo -Base $Base) + ' ate verificar ARQ.') -ForegroundColor Red
         }
         return $false
     }
@@ -2060,6 +2106,7 @@ function Invoke-TrocaReal {
 
 function Get-DiagnosticoPendencia {
     param([Parameter(Mandatory=$true)][string]$Base)
+    Assert-ArvoreOperacionalContexto -Base $Base
 
     $exclusao = Join-Path (Join-Path (Join-Path $Base 'TROCA_ARQ') 'CONFIG') 'exclusao_pendente.txt'
     if ($null -ne (Get-ExclusaoEntry -Path $exclusao)) { return (Get-DiagnosticoExclusao -Base $Base) }
@@ -2205,6 +2252,7 @@ function Invoke-DiagnosticoPendencia {
     param([Parameter(Mandatory=$true)][string]$Base)
     Write-Host ''
     Write-Host '  ETAPA 05-D | DIAGNOSTICO DE PENDENCIA (SOMENTE LEITURA)' -ForegroundColor Cyan
+    Write-SistemaContexto -Base $Base
     $result = Get-DiagnosticoPendencia -Base $Base
     if (-not $result.Encontrado) {
         Write-Host ('  RESULTADO: ' + $result.Estado) -ForegroundColor Green
@@ -2280,6 +2328,7 @@ function Show-Overview {
         [int]$FocusIndex = 0,
         [string]$SelectedKey = ''
     )
+    Assert-SistemaContexto -Base $Base
 
     $arqPath = Join-Path $Base 'ARQ'
     $clientsPath = Join-Path $Base 'ARQ-CLIENTES'
@@ -2342,8 +2391,9 @@ function Show-Overview {
     Clear-Host
     Write-Host ''
     Write-PanelTop
-    Write-PanelRow -Left 'CCP info  /  TROCA ARQ AFM-3000' -Right 'GERENCIADOR  v2.2.1' -LeftColor Magenta -RightColor Cyan
-    Write-PanelRow -Left 'Controle de bases por Junction NTFS' -Right $junctionText -LeftColor White -RightColor $junctionColor
+    Write-PanelRow -Left 'CCP info  /  CCP_TROCA_ARQ' -Right 'GERENCIADOR  v2.3.0 FINAL' -LeftColor Magenta -RightColor Cyan
+    Write-PanelRow -Left ('Sistema: ' + (Get-SistemaRotulo -Base $Base)) -Right $junctionText -LeftColor White -RightColor $junctionColor
+    Write-PanelRow -Left ('Raiz: ' + $Base)
     Write-PanelBottom
 
     Write-Host ''
@@ -2435,7 +2485,7 @@ function Show-Overview {
 # Sem -HabilitarTroca, a troca efetiva continua desabilitada.
 
 try {
-    $base = ConvertTo-NormalizedPath -Path $BasePath
+    $base = $script:ContextoSistema['BasePath']
     $currentPage = $Pagina
     $focusIndex = [Math]::Max(0, (($Pagina - 1) * 10))
     $selectedKey = ''
@@ -2501,7 +2551,7 @@ try {
                     $selectedKey = ''
                     $explicitSelection = $false
                 }
-                $script:LastMessage = if ($result) { 'Troca executada. Valide abertura do AFM na nova base.' }
+                $script:LastMessage = if ($result) { 'Troca executada. Valide abertura de ' + (Get-SistemaRotulo -Base $base) + ' na nova base.' }
                                       else { 'Troca nao concluida. Verifique as mensagens da operacao.' }
                 Write-Host ''
                 [void](Read-Host '  Pressione ENTER para voltar ao gerenciador')
@@ -2585,4 +2635,9 @@ catch {
     Write-Host '  Se o erro ocorreu ao cadastrar, confira lojas_map.csv e seu backup.' -ForegroundColor Yellow
     Write-Host '  Se ocorreu em troca, confira CONFIG\troca_pendente.txt.' -ForegroundColor Yellow
     exit 1
+}
+finally {
+    if ($null -ne (Get-Variable -Name sessionLease -ErrorAction SilentlyContinue)) {
+        $sessionLease.Dispose()
+    }
 }

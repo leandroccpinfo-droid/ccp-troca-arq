@@ -1,3 +1,30 @@
+# Homologação da v2.3.0 — 09/12/2026
+
+O responsável técnico confirmou a aprovação operacional da Issue #3:
+
+- Bloqueio da instalação com gerenciador legado aberto, atualização da v2.2.1, instalação inicial do SGL e preservação do ambiente AFM.
+- Abertura simultânea dos dois gerenciadores, cadastro, troca e exclusão de lojas, com cadastro e exclusão nos dois sistemas.
+- Funcionamento dos quatro atalhos.
+- Troca no SGL com GERENCIA.EXE do AFM aberto e troca no AFM com GERENCIA.EXE do SGL aberto.
+- Reinstalação sem duplicidades.
+
+| Etapa | Resultados aprovados |
+|---|---:|
+| A — contexto | 35 |
+| B — processos, isolamento e concorrência | 35 |
+| C — instalador, distribuição, atalhos e nomenclatura | 14 |
+| Total acumulado | 84 |
+
+Os resultados são das respectivas etapas e podem repetir cenários. A confirmação operacional foi informada pelo responsável. O Bloco E tratou da apresentação, documentação e integridade do pacote, sem nova campanha funcional. A publicação está pendente.
+
+O aceite cobre o ambiente e os cenários reportados. Acesso a arquivos e consultas de processo são verificações momentâneas. Falhas abruptas ou concorrência externa ainda exigem preservação das evidências e análise. A distribuição não é uma transação única. Atalhos sem os nomes oficiais e usos indiretos de scripts legados não substituem a conferência manual de sessões abertas.
+
+---
+
+## Referência histórica da v2.2.1 e anteriores
+
+O conteúdo abaixo registra o comportamento anterior. Para a v2.3.0, prevalece a seção vigente acima.
+
 # Encerramento operacional — 08/12/2026
 
 **Gerenciador v2.2.1 · Instalador v1.2.1 · Resolvedor INI-F v0.1**

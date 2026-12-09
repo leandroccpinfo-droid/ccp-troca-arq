@@ -1,25 +1,22 @@
-﻿# CCP - Instalador da TROCA_LOJAS v2.2.1
-# Instalador v1.2.1 - instalacao, atualizacao verificada e reinstalacao
+﻿# CCP_TROCA_ARQ v2.3.0 FINAL
+# Instalador v1.3.0 - instalacao, atualizacao verificada e reinstalacao
 # Windows PowerShell 5.1
 [CmdletBinding()]
 param([switch]$HabilitarTroca = $true, [switch]$HabilitarCadastroAutomatico = $true)
 Set-StrictMode -Version 2.0
 $ErrorActionPreference = 'Stop'
 $destino = 'C:\TOOLSCCP\TROCA_LOJAS'
-$gerenciador = 'CCP_TROCA_ARQ_AFM3000_Gerenciador_v2.2.1.ps1'
-$resolvedor = 'CCP_TROCA_ARQ_AFM3000_ResolverPasta_INI_F_v0.1.ps1'
-$arquivos = @($gerenciador, $resolvedor)
-$hashes = @{
-    'CCP_TROCA_ARQ_AFM3000_Gerenciador_v2.2.1.ps1' = '5E1987ABE17BE5BB83F221D5A7D9954744B4C88CE24633F094EB2D008AAE274D'
-    'CCP_TROCA_ARQ_AFM3000_ResolverPasta_INI_F_v0.1.ps1' = '536FE5D4B1098450E5BBE99FE0D5F2DF10CB2673AE01413E0ECE38EED65EADFC'
-}
-$gerenciadorAnterior = 'CCP_TROCA_ARQ_AFM3000_Gerenciador_v2.1.ps1'
-$hashAnterior = 'E1FD951602D1EF862BAA1E35287E711E8A299547892182012315A6B74595FBD0'
+$gerenciador = 'CCP_TROCA_LOJAS.ps1'
+$resolvedor = 'CCP_TROCA_ARQ_ResolverPasta_INI_F.ps1'
+$contexto = 'CCP_TROCA_ARQ_Contexto.ps1'
+$arquivos = @($contexto,$resolvedor,$gerenciador)
+$hashResolvedor = '536FE5D4B1098450E5BBE99FE0D5F2DF10CB2673AE01413E0ECE38EED65EADFC'
+$resolvedorAnterior = 'CCP_TROCA_ARQ_AFM3000_ResolverPasta_INI_F_v0.1.ps1'
 $hashesAnteriores = @{
     'CCP_TROCA_ARQ_AFM3000_Gerenciador_v2.1.ps1' = 'E1FD951602D1EF862BAA1E35287E711E8A299547892182012315A6B74595FBD0'
     'CCP_TROCA_ARQ_AFM3000_Gerenciador_v2.2.ps1' = 'AB53261E4539A7E3C1EB99591B4ABE547D49D755B2FDF340DF7A807FCD8DD9FA'
+    'CCP_TROCA_ARQ_AFM3000_Gerenciador_v2.2.1.ps1' = '5E1987ABE17BE5BB83F221D5A7D9954744B4C88CE24633F094EB2D008AAE274D'
 }
-$afm = 'C:\AFM-3000'
 function Read-LojaMap {
     param([Parameter(Mandatory=$true)][string]$MapPath)
 
@@ -195,12 +192,6 @@ function Assert-Physical([string]$Path, [bool]$Directory = $true) {
     $i = Get-Entry $Path
     if ($null -eq $i -or $i.PSIsContainer -ne $Directory -or ($i.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw "Caminho fisico invalido: $Path" }
 }
-function Assert-AfmClosed {
-    foreach ($proc in @(Get-CimInstance Win32_Process -Filter "Name='GERENCIA.EXE' OR Name='BOCA.EXE'" -ErrorAction Stop)) {
-        if (-not $proc.ExecutablePath) { throw "Nao foi possivel verificar caminho do processo $($proc.Name), PID $($proc.ProcessId)." }
-        if ($proc.ExecutablePath -ieq (Join-Path $afm $proc.Name)) { throw "AFM em execucao: $($proc.ExecutablePath). Feche antes de continuar." }
-    }
-}
 function Assert-Junction([string]$Path,[string]$Target) {
     $i = Get-Entry $Path
     if ($null -eq $i -or $i.LinkType -ne 'Junction' -or @($i.Target).Count -ne 1 -or [string]$i.Target -ine $Target) { throw "Junction inesperado: $Path" }
@@ -226,109 +217,6 @@ function Assert-FileHash([string]$Path,[string]$Expected) {
     Assert-Physical $Path $false
     if ((Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash -cne $Expected) { throw "SHA256 divergente: $Path" }
 }
-function Get-ManagerArguments([string]$Name,[bool]$Troca,[bool]$Cadastro) {
-    $argsText = '-NoProfile -ExecutionPolicy Bypass -File "' + (Join-Path $destino $Name) + '"'
-    if ($Troca) { $argsText += ' -HabilitarTroca' }
-    if ($Cadastro) { $argsText += ' -HabilitarCadastroAutomatico' }
-    return $argsText
-}
-function Get-ClientsShortcutPlan([string]$ShortcutPath,[object]$Shell) {
-    Assert-PhysicalChain ([IO.Path]::GetDirectoryName($ShortcutPath))
-    $target = [IO.Path]::GetFullPath((Join-Path $afm 'ARQ-CLIENTES')).TrimEnd('\')
-    $icon = '%SystemRoot%\System32\shell32.dll,194'
-    $hash = ''
-    if ($null -ne (Get-Entry $ShortcutPath)) {
-        Assert-Physical $ShortcutPath $false
-        $hash = (Get-FileHash -LiteralPath $ShortcutPath -Algorithm SHA256).Hash
-        $link = $Shell.CreateShortcut($ShortcutPath)
-        $actualTarget = [IO.Path]::GetFullPath([Environment]::ExpandEnvironmentVariables($link.TargetPath)).TrimEnd('\')
-        $actualIcon = [Environment]::ExpandEnvironmentVariables($link.IconLocation)
-        if ($actualTarget -ine $target -or $link.Arguments -cne '' -or $actualIcon -ine [Environment]::ExpandEnvironmentVariables($icon)) {
-            throw 'Atalho ARQ CLIENTES divergente. Preserve o existente; nenhuma sobrescrita automatica autorizada.'
-        }
-        Assert-FileHash $ShortcutPath $hash
-    }
-    return [PSCustomObject]@{ Path=$ShortcutPath; Target=$target; Icon=$icon; ShortcutHash=$hash }
-}
-function Publish-ClientsShortcut([object]$Shell,[object]$Plan) {
-    Assert-PhysicalChain $Plan.Target
-    Assert-Physical $Plan.Target
-    $current=Get-ClientsShortcutPlan $Plan.Path $Shell
-    if ($current.ShortcutHash -cne $Plan.ShortcutHash -or $current.Target -ine $Plan.Target) { throw 'Atalho ARQ CLIENTES mudou apos a previa.' }
-    # Atalho compativel e mantido byte a byte, inclusive propriedades adicionais.
-    if ($Plan.ShortcutHash -ne '') { return }
-    $temp=Join-Path (Split-Path -Parent $Plan.Path) ('CCP_ARQ_CLIENTES_' + [Guid]::NewGuid().ToString('N') + '.lnk')
-    try {
-        if ($null -ne (Get-Entry $temp)) { throw 'Temporario de atalho ocupado.' }
-        $link=$Shell.CreateShortcut($temp)
-        $link.TargetPath=$Plan.Target + '\'
-        $link.Arguments=''
-        $link.WorkingDirectory=$Plan.Target
-        $link.IconLocation=$Plan.Icon
-        $link.Description='ARQ CLIENTES - AFM-3000'
-        $link.Save()
-        $prepared=Get-ClientsShortcutPlan $temp $Shell
-        # Move sem sobrescrita: um atalho surgido concorrentemente permanece intacto.
-        [IO.File]::Move($temp,$Plan.Path)
-        $published=Get-ClientsShortcutPlan $Plan.Path $Shell
-        if ($published.ShortcutHash -cne $prepared.ShortcutHash) { throw 'Atalho ARQ CLIENTES publicado divergente.' }
-    } finally { if ([IO.File]::Exists($temp)) { [IO.File]::Delete($temp) } }
-}
-
-function Get-DistributionPlan([string]$PackagePath,[string]$ShortcutPath,[object]$Shell) {
-    Assert-PhysicalChain $PackagePath
-    Assert-PhysicalChain $destino
-    foreach ($name in $arquivos) { Assert-FileHash (Join-Path $PackagePath $name) $hashes[$name] }
-    $previousNames = @()
-    foreach ($name in @($hashesAnteriores.Keys | Sort-Object)) {
-        $oldPath = Join-Path $destino $name
-        if ($null -ne (Get-Entry $oldPath)) {
-            Assert-FileHash $oldPath $hashesAnteriores[$name]
-            $previousNames += $name
-        }
-    }
-    $newPath = Join-Path $destino $gerenciador
-    $resolverPath = Join-Path $destino $resolvedor
-    $hasOld = ($previousNames.Count -gt 0)
-    $hasNew = $null -ne (Get-Entry $newPath)
-    if ($hasNew) { Assert-FileHash $newPath $hashes[$gerenciador] }
-    if ($null -ne (Get-Entry $resolverPath)) { Assert-FileHash $resolverPath $hashes[$resolvedor] }
-    elseif ($hasOld -or $hasNew) { throw 'Instalacao parcial: resolvedor ausente.' }
-    $mode = if ($hasOld) { 'ATUALIZAR' } elseif ($hasNew) { 'REINSTALAR' } else { 'INSTALAR' }
-    $argsText = Get-ManagerArguments $gerenciador ([bool]$HabilitarTroca) ([bool]$HabilitarCadastroAutomatico)
-    $shortcutHash = ''
-    Assert-PhysicalChain ([IO.Path]::GetDirectoryName($ShortcutPath))
-    if ($null -ne (Get-Entry $ShortcutPath)) {
-        Assert-Physical $ShortcutPath $false
-        $shortcutHash = (Get-FileHash -LiteralPath $ShortcutPath -Algorithm SHA256).Hash
-        $link = $Shell.CreateShortcut($ShortcutPath)
-        if ($link.TargetPath -ine $powershell -or $link.WorkingDirectory -ine $destino -or $link.IconLocation -ine "$icone,46") {
-            throw 'Atalho divergente. Nenhuma alteracao automatica autorizada.'
-        }
-        $recognized = $false
-        foreach ($name in @($previousNames) + @($gerenciador)) {
-            if ($name -ceq $gerenciador -and -not $hasNew) { continue }
-            foreach ($trocaSwitch in @($false,$true)) { foreach ($cadastroSwitch in @($false,$true)) {
-                if ($link.Arguments -ceq (Get-ManagerArguments $name $trocaSwitch $cadastroSwitch)) {
-                    # Preserva a configuracao do atalho existente, inclusive switches desabilitados.
-                    $argsText = Get-ManagerArguments $gerenciador $trocaSwitch $cadastroSwitch
-                    $recognized = $true
-                }
-            } }
-        }
-        if (-not $recognized) { throw 'Argumentos do atalho nao reconhecidos. Preserve e acione suporte.' }
-    }
-    return [PSCustomObject]@{ Mode=$mode; HasOld=$hasOld; HasNew=$hasNew; Arguments=$argsText; ShortcutHash=$shortcutHash; PreviousNames=@($previousNames); ClientsShortcut=(Get-ClientsShortcutPlan (Join-Path (Split-Path -Parent $ShortcutPath) 'ARQ CLIENTES.lnk') $Shell) }
-}
-function Assert-ManagerClosed {
-    foreach ($proc in @(Get-CimInstance Win32_Process -Filter "Name='powershell.exe' OR Name='pwsh.exe'" -ErrorAction Stop)) {
-        foreach ($name in @($hashesAnteriores.Keys) + @($gerenciador)) {
-            if ($proc.CommandLine -and $proc.CommandLine.IndexOf((Join-Path $destino $name),[StringComparison]::OrdinalIgnoreCase) -ge 0) {
-                throw "Feche o gerenciador instalado antes de continuar (PID $($proc.ProcessId))."
-            }
-        }
-    }
-}
 function Test-MissingLoja([string]$Cnpj,[string]$Clients) {
     $candidates = @(Get-ChildItem -LiteralPath $Clients -Directory -Force | Where-Object { $_.Name -cmatch '^[0-9]{11,14}$' -and $_.Name.PadLeft(14,'0') -ceq $Cnpj })
     if ($candidates.Count -eq 0) { return $true }
@@ -347,96 +235,6 @@ function Publish-DistributionFile([string]$Source,[string]$Target,[string]$Expec
         Assert-FileHash $Target $Expected
     } finally { if ([IO.File]::Exists($temp)) { [IO.File]::Delete($temp) } }
 }
-function Publish-ManagerShortcut([string]$ShortcutPath,[object]$Shell,[object]$Plan) {
-    $temp = Join-Path (Split-Path -Parent $ShortcutPath) ('CCP_TROCA_' + [Guid]::NewGuid().ToString('N') + '.lnk')
-    $previous = $temp + '.anterior'
-    try {
-        if ($Plan.ShortcutHash -ne '') {
-            Assert-FileHash $ShortcutPath $Plan.ShortcutHash
-            [IO.File]::Copy($ShortcutPath,$temp,$false)
-        }
-        if ($Plan.ShortcutHash -ne '' -and $Shell.CreateShortcut($ShortcutPath).Arguments -ceq $Plan.Arguments) { return }
-        $link = $Shell.CreateShortcut($temp)
-        if ($Plan.ShortcutHash -eq '') {
-            $link.TargetPath=$powershell; $link.WorkingDirectory=$destino; $link.IconLocation="$icone,46"
-            $link.WindowStyle=1; $link.Description='CCP - Gerenciador de lojas AFM-3000'
-        }
-        $link.Arguments=$Plan.Arguments
-        $link.Save()
-        $check=$Shell.CreateShortcut($temp)
-        if ($check.TargetPath -ine $powershell -or $check.Arguments -cne $Plan.Arguments -or $check.WorkingDirectory -ine $destino -or $check.IconLocation -ine "$icone,46") { throw 'Falha ao preparar atalho.' }
-        if ($Plan.ShortcutHash -ne '') {
-            Assert-FileHash $ShortcutPath $Plan.ShortcutHash
-            [IO.File]::Replace($temp,$ShortcutPath,$previous)
-        } else { [IO.File]::Move($temp,$ShortcutPath) }
-        $check=$Shell.CreateShortcut($ShortcutPath)
-        if ($check.Arguments -cne $Plan.Arguments) { throw 'Atalho publicado divergente.' }
-    } finally {
-        foreach ($path in @($temp,$previous)) { if ([IO.File]::Exists($path)) { [IO.File]::Delete($path) } }
-    }
-}
-function Install-Distribution([string]$PackagePath,[string]$ShortcutPath,[object]$Shell,[object]$ExpectedPlan) {
-    # Executada exclusivamente pelo callback de Initialize-Afm, sob lock compartilhado.
-    Assert-NoPending
-    Assert-AfmClosed
-    Assert-ManagerClosed
-    $plan=Get-DistributionPlan $PackagePath $ShortcutPath $Shell
-    if ($plan.Mode -cne $ExpectedPlan.Mode -or $plan.ShortcutHash -cne $ExpectedPlan.ShortcutHash -or $plan.Arguments -cne $ExpectedPlan.Arguments -or
-        ($plan.PreviousNames -join '|') -cne ($ExpectedPlan.PreviousNames -join '|') -or
-        $plan.ClientsShortcut.ShortcutHash -cne $ExpectedPlan.ClientsShortcut.ShortcutHash) { throw 'Distribuicao mudou apos a previa.' }
-    New-PhysicalDir $destino
-    $archiveRoot=Join-Path $destino 'CONTINGENCIA'
-    New-PhysicalDir $archiveRoot
-    $archive=Join-Path $archiveRoot ('v1.2.1_' + (Get-Date -Format 'yyyyMMdd_HHmmss') + '_' + [Guid]::NewGuid().ToString('N'))
-    New-PhysicalDir $archive
-    foreach ($name in @($plan.PreviousNames) + @($gerenciador,$resolvedor)) {
-        $source=Join-Path $destino $name
-        if ($null -ne (Get-Entry $source)) {
-            $hash=if($hashesAnteriores.ContainsKey($name)){$hashesAnteriores[$name]}else{$hashes[$name]}
-            Assert-FileHash $source $hash
-            [IO.File]::Copy($source,(Join-Path $archive $name),$false)
-            Assert-FileHash (Join-Path $archive $name) $hash
-        }
-    }
-    if ($plan.ShortcutHash -ne '') {
-        [IO.File]::Copy($ShortcutPath,(Join-Path $archive 'atalho_anterior.lnk'),$false)
-        Assert-FileHash (Join-Path $archive 'atalho_anterior.lnk') $plan.ShortcutHash
-    }
-    if ($plan.ClientsShortcut.ShortcutHash -ne '') {
-        Assert-FileHash $plan.ClientsShortcut.Path $plan.ClientsShortcut.ShortcutHash
-        [IO.File]::Copy($plan.ClientsShortcut.Path,(Join-Path $archive 'ARQ_CLIENTES_anterior.lnk'),$false)
-        Assert-FileHash (Join-Path $archive 'ARQ_CLIENTES_anterior.lnk') $plan.ClientsShortcut.ShortcutHash
-    }
-    $record=[PSCustomObject]@{ VERSAO='1.2.1'; INICIO=(Get-Date -Format s); MODO=$plan.Mode; CONTINGENCIA=$archive; ATALHO=$ShortcutPath; ARGUMENTOS=$plan.Arguments; ATALHO_CLIENTES=$plan.ClientsShortcut.Path; DESTINO_CLIENTES=$plan.ClientsShortcut.Target }
-    $text=($record | ConvertTo-Json)+"`r`n"
-    [IO.File]::WriteAllText((Join-Path $archive 'distribuicao.json'),$text,(New-Object Text.UTF8Encoding($false)))
-    $stream=$null
-    try {
-        $stream=[IO.File]::Open($installPending,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
-        $bytes=(New-Object Text.UTF8Encoding($false)).GetBytes($text)
-        $stream.Write($bytes,0,$bytes.Length); $stream.Flush($true); $stream.Dispose(); $stream=$null
-        $stream=[IO.File]::Open($pending,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
-        $bytes=[Text.Encoding]::UTF8.GetBytes('INSTALACAO_DISTRIBUICAO_PENDENTE')
-        $stream.Write($bytes,0,$bytes.Length); $stream.Flush($true); $stream.Dispose(); $stream=$null
-        Write-InstallLog ('Distribuicao iniciada: ' + $plan.Mode + ' | CONTINGENCIA=' + $archive)
-        foreach($name in $arquivos){ Publish-DistributionFile (Join-Path $PackagePath $name) (Join-Path $destino $name) $hashes[$name] }
-        Publish-ManagerShortcut $ShortcutPath $Shell $plan
-        Publish-ClientsShortcut $Shell $plan.ClientsShortcut
-        foreach($name in $arquivos){ Assert-FileHash (Join-Path $destino $name) $hashes[$name] }
-        foreach($name in $plan.PreviousNames){
-            Assert-FileHash (Join-Path $archive $name) $hashesAnteriores[$name]
-            Assert-FileHash (Join-Path $destino $name) $hashesAnteriores[$name]
-            [IO.File]::Delete((Join-Path $destino $name))
-        }
-        Write-InstallLog ('Distribuicao concluida: gerenciador v2.2.1 / instalador v1.2.1 | CONTINGENCIA=' + $archive)
-        [IO.File]::Delete($installPending)
-        [IO.File]::Delete($pending)
-    } catch {
-        Write-Host ('Distribuicao incompleta. Preserve pendencias e contingencia: ' + $archive) -ForegroundColor Red
-        throw
-    } finally { if($null -ne $stream){$stream.Dispose()} }
-}
-
 function Assert-NoPending {
     foreach ($p in @($pending,$installPending,(Join-Path (Split-Path -Parent $pending) 'exclusao_pendente.txt'))) { if ($null -ne (Get-Entry $p)) { throw "Pendencia existente: $p. Acione o suporte." } }
     if (@(Get-ChildItem -LiteralPath $afm -Force | Where-Object { $_.Name -like '_CCP_TROCA_*' }).Count -gt 0) { throw 'Links auxiliares existentes. Conferencia manual necessaria.' }
@@ -446,12 +244,12 @@ function Assert-NoPending {
         if (@(Get-ChildItem -LiteralPath $clientes -Force | Where-Object { $_.Name -like '_CCP_EXCLUSAO_*' }).Count -gt 0) { throw 'Temporario de exclusao existente. Use V e acione suporte.' }
     }
 }
-function Initialize-Afm {
-    param([scriptblock]$Distribute)
-    Assert-Physical $afm
-    if (([IO.DriveInfo]::new('C:\')).DriveFormat -ne 'NTFS') { throw 'Unidade C: deve usar NTFS.' }
+function Initialize-Ambiente {
+    param([string]$afm,[System.Collections.IDictionary]$Locks)
+    $null=Get-CaminhoFisicoContexto -Path $afm
+    if (([IO.DriveInfo]::new([IO.Path]::GetPathRoot($afm))).DriveFormat -ne 'NTFS') { throw 'A unidade do sistema deve usar NTFS.' }
     foreach ($exe in @('GERENCIA.EXE','BOCA.EXE')) { Assert-Physical (Join-Path $afm $exe) $false }
-    Assert-AfmClosed
+    Assert-ProcessosSistemaFechados -Base $afm
     $arq = Join-Path $afm 'ARQ'
     $clients = Join-Path $afm 'ARQ-CLIENTES'
     $troca = Join-Path $afm 'TROCA_ARQ'
@@ -495,125 +293,440 @@ function Initialize-Afm {
         Write-Host "Migracao: $arq -> $target"
         Write-Host 'Confirme backup externo da ARQ e ausencia de usuarios. Nenhum processo sera encerrado.' -ForegroundColor Yellow
         if ((Read-Host 'Digite INSTALAR para autorizar a migracao') -cne 'INSTALAR') { throw 'Instalacao cancelada pelo operador.' }
-        Assert-AfmClosed
+        Assert-ProcessosSistemaFechados -Base $afm
         $null = Test-ExclusiveAccess -DirectoryPath $arq
         foreach ($dir in @($clients,$troca,$config,$logs)) { New-PhysicalDir $dir }
     }
     if ($null -ne (Get-Entry $lockPath)) { Assert-Physical $lockPath $false }
-    $lock = [IO.File]::Open($lockPath,[IO.FileMode]::OpenOrCreate,[IO.FileAccess]::ReadWrite,[IO.FileShare]::None)
+    if(-not $Locks.Contains($afm)){ $Locks.Add($afm,(Enter-AmbienteLock $afm)) }
+    Assert-NoPending
+    Assert-ProcessosSistemaFechados -Base $afm
+    $installLog = Join-Path $logs ('Instalacao_' + [Guid]::NewGuid().ToString('N') + '.log')
+    Write-InstallLog ("Inicio da validacao: "+$afm)
+    if ($existing) {
+        $null=Get-CaminhoFisicoContexto -Path $map
+        $rows = @(Read-LojaMap -MapPath $map)
+        if ($rows.Count -eq 0) { throw 'Mapa sem lojas.' }
+        $current=Get-Entry $arq
+        $activeCount = 0
+        foreach ($row in $rows) {
+            try { $r = Resolve-PastaFisicaINI-F -Base $afm -Identificador $row.CNPJ }
+            catch {
+                if (Test-MissingLoja $row.CNPJ $clients) { Write-InstallLog ('Loja nao ativa com base ausente preservada: ' + $row.LOJA); continue }
+                throw
+            }
+            if ([string]$current.Target -ieq $r.PastaArq) { Assert-Junction $arq $r.PastaArq; $activeCount++ }
+        }
+        if ($activeCount -ne 1) { throw 'Junction nao corresponde a uma unica loja cadastrada.' }
+        Write-InstallLog 'Ambiente existente validado. Bases, CSV e Junction preservados.'
+
+        return
+    }
+    Assert-Physical $arq
+    foreach ($p in @($map,$flag,$targetParent)) { if ($null -ne (Get-Entry $p)) { throw "Caminho surgiu durante validacao: $p" } }
+    if (@(Get-ChildItem -LiteralPath $clients -Force).Count) { throw 'ARQ-CLIENTES mudou durante validacao.' }
+    if ((Get-FileHash -LiteralPath $ini -Algorithm SHA256).Hash -ne $iniHash) { throw 'INI mudou durante validacao.' }
+    $null = Test-ExclusiveAccess -DirectoryPath $arq
+    Assert-ProcessosSistemaFechados -Base $afm
+    $madeMap = $false; $madeFlag = $false; $moved = $false; $madeLink = $false; $madeParent = $false
+    # Journal is written before moving any base; standard pending blocks manager operations.
+    [IO.File]::WriteAllText($installPending,"ORIGEM=$arq`r`nDESTINO=$target`r`nINICIO=$(Get-Date -Format s)")
+    [IO.File]::WriteAllText($pending,'INSTALACAO_INICIAL_PENDENTE')
     try {
-        Assert-NoPending
-        Assert-AfmClosed
-        $installLog = Join-Path $logs ('Instalacao_' + [Guid]::NewGuid().ToString('N') + '.log')
-        Write-InstallLog 'Inicio da validacao AFM.'
-        if ($existing) {
-            $rows = @(Read-LojaMap -MapPath $map)
-            if ($rows.Count -eq 0) { throw 'Mapa sem lojas.' }
-            $current=Get-Entry $arq
-            $activeCount = 0
-            foreach ($row in $rows) {
-                try { $r = Resolve-PastaFisicaINI-F -Base $afm -Identificador $row.CNPJ }
-                catch {
-                    if (Test-MissingLoja $row.CNPJ $clients) { Write-InstallLog ('Loja nao ativa com base ausente preservada: ' + $row.LOJA); continue }
-                    throw
-                }
-                if ([string]$current.Target -ieq $r.PastaArq) { Assert-Junction $arq $r.PastaArq; $activeCount++ }
-            }
-            if ($activeCount -ne 1) { throw 'Junction nao corresponde a uma unica loja cadastrada.' }
-            Write-InstallLog 'Ambiente existente validado. Bases, CSV e Junction preservados.'
-            if ($null -ne $Distribute) { & $Distribute }
-            return
+        New-Item -ItemType Directory -Path $targetParent -ErrorAction Stop | Out-Null
+        $madeParent = $true
+        if ($null -eq (Get-Entry $org)) {
+            [IO.File]::Copy($ini,$org,$false)
+            if ((Get-FileHash -LiteralPath $org -Algorithm SHA256).Hash -ne $iniHash) { throw 'Falha na copia do INI original.' }
+        } else {
+            if ((Read-INI-Empresa -Path $org).CNPJ -ne $identity.CNPJ) { throw 'INI preservado divergente.' }
         }
-        Assert-Physical $arq
-        foreach ($p in @($map,$flag,$targetParent)) { if ($null -ne (Get-Entry $p)) { throw "Caminho surgiu durante validacao: $p" } }
-        if (@(Get-ChildItem -LiteralPath $clients -Force).Count) { throw 'ARQ-CLIENTES mudou durante validacao.' }
-        if ((Get-FileHash -LiteralPath $ini -Algorithm SHA256).Hash -ne $iniHash) { throw 'INI mudou durante validacao.' }
-        $null = Test-ExclusiveAccess -DirectoryPath $arq
-        Assert-AfmClosed
-        $madeMap = $false; $madeFlag = $false; $moved = $false; $madeLink = $false; $madeParent = $false
-        # Journal is written before moving any base; standard pending blocks manager operations.
-        [IO.File]::WriteAllText($installPending,"ORIGEM=$arq`r`nDESTINO=$target`r`nINICIO=$(Get-Date -Format s)")
-        [IO.File]::WriteAllText($pending,'INSTALACAO_INICIAL_PENDENTE')
+        Assert-ProcessosSistemaFechados -Base $afm
+        [IO.Directory]::Move($arq,$target); $moved = $true
+        Write-InstallLog "ARQ original movida para $target"
+        New-Item -ItemType Junction -Path $arq -Target $target -ErrorAction Stop | Out-Null
+        $madeLink = $true
+        Assert-Junction $arq $target
+        $csv = "LOJA,CNPJ,NOME`r`n01,$($identity.CNPJ),$($identity.NomeLoja)`r`n"
+        $stream = [IO.File]::Open($map,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
+        $madeMap = $true
+        try { [byte[]]$bytes = [Text.Encoding]::UTF8.GetPreamble() + [Text.Encoding]::UTF8.GetBytes($csv); $stream.Write($bytes,0,$bytes.Length) } finally { $stream.Dispose() }
+        $rows = @(Read-LojaMap -MapPath $map)
+        $r = Resolve-PastaFisicaINI-F -Base $afm -Identificador $identity.CNPJ
+        if ($rows.Count -ne 1 -or $rows[0].CNPJ -ne $identity.CNPJ -or $r.PastaArq -ine $target) { throw 'Validacao do cadastro inicial falhou.' }
+        if ((Get-FileHash -LiteralPath (Join-Path $target 'CCPinfo.ini') -Algorithm SHA256).Hash -ne $iniHash) { throw 'INI original alterado.' }
+        $f = [IO.File]::Open($flag,[IO.FileMode]::CreateNew); $madeFlag = $true; $f.Dispose()
+        Write-InstallLog 'Migracao inicial validada; LOJA 01 cadastrada.'
+        [IO.File]::Delete($installPending)
+        [IO.File]::Delete($pending)
+    } catch {
+        $failure = $_.Exception.Message
         try {
-            New-Item -ItemType Directory -Path $targetParent -ErrorAction Stop | Out-Null
-            $madeParent = $true
-            if ($null -eq (Get-Entry $org)) {
-                [IO.File]::Copy($ini,$org,$false)
-                if ((Get-FileHash -LiteralPath $org -Algorithm SHA256).Hash -ne $iniHash) { throw 'Falha na copia do INI original.' }
-            } else {
-                if ((Read-INI-Empresa -Path $org).CNPJ -ne $identity.CNPJ) { throw 'INI preservado divergente.' }
+            Assert-ProcessosSistemaFechados -Base $afm
+            if ($madeLink) { Assert-Junction $arq $target; [IO.Directory]::Delete($arq,$false) }
+            if ($moved) {
+                if ($null -ne (Get-Entry $arq)) { throw 'ARQ ocupado; restauracao manual necessaria.' }
+                Assert-Physical $target
+                [IO.Directory]::Move($target,$arq)
             }
-            Assert-AfmClosed
-            [IO.Directory]::Move($arq,$target); $moved = $true
-            Write-InstallLog "ARQ original movida para $target"
-            New-Item -ItemType Junction -Path $arq -Target $target -ErrorAction Stop | Out-Null
-            $madeLink = $true
-            Assert-Junction $arq $target
-            $csv = "LOJA,CNPJ,NOME`r`n01,$($identity.CNPJ),$($identity.NomeLoja)`r`n"
-            $stream = [IO.File]::Open($map,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
-            $madeMap = $true
-            try { [byte[]]$bytes = [Text.Encoding]::UTF8.GetPreamble() + [Text.Encoding]::UTF8.GetBytes($csv); $stream.Write($bytes,0,$bytes.Length) } finally { $stream.Dispose() }
-            $rows = @(Read-LojaMap -MapPath $map)
-            $r = Resolve-PastaFisicaINI-F -Base $afm -Identificador $identity.CNPJ
-            if ($rows.Count -ne 1 -or $rows[0].CNPJ -ne $identity.CNPJ -or $r.PastaArq -ine $target) { throw 'Validacao do cadastro inicial falhou.' }
-            if ((Get-FileHash -LiteralPath (Join-Path $target 'CCPinfo.ini') -Algorithm SHA256).Hash -ne $iniHash) { throw 'INI original alterado.' }
-            $f = [IO.File]::Open($flag,[IO.FileMode]::CreateNew); $madeFlag = $true; $f.Dispose()
-            Write-InstallLog 'Migracao inicial validada; LOJA 01 cadastrada.'
-            [IO.File]::Delete($installPending)
-            [IO.File]::Delete($pending)
+            Assert-Physical $arq
+            if ($madeFlag) { [IO.File]::Delete($flag) }
+            if ($madeMap) { [IO.File]::Delete($map) }
+            if ($madeParent) { [IO.Directory]::Delete($targetParent,$false) }
+            Write-InstallLog "Falha: $failure | ARQ fisica restaurada. INI preservado, se criado, mantido."
+            [IO.File]::Delete($installPending); [IO.File]::Delete($pending)
         } catch {
-            $failure = $_.Exception.Message
-            try {
-                Assert-AfmClosed
-                if ($madeLink) { Assert-Junction $arq $target; [IO.Directory]::Delete($arq,$false) }
-                if ($moved) {
-                    if ($null -ne (Get-Entry $arq)) { throw 'ARQ ocupado; restauracao manual necessaria.' }
-                    Assert-Physical $target
-                    [IO.Directory]::Move($target,$arq)
-                }
-                Assert-Physical $arq
-                if ($madeFlag) { [IO.File]::Delete($flag) }
-                if ($madeMap) { [IO.File]::Delete($map) }
-                if ($madeParent) { [IO.Directory]::Delete($targetParent,$false) }
-                Write-InstallLog "Falha: $failure | ARQ fisica restaurada. INI preservado, se criado, mantido."
-                [IO.File]::Delete($installPending); [IO.File]::Delete($pending)
-            } catch {
-                Write-Host "ROLLBACK INCOMPLETO: $($_.Exception.Message). Preserve registros e bases; acione suporte." -ForegroundColor Red
-            }
-            throw "Migracao nao concluida: $failure"
+            Write-Host "ROLLBACK INCOMPLETO: $($_.Exception.Message). Preserve registros e bases; acione suporte." -ForegroundColor Red
         }
-        if ($null -ne $Distribute) { & $Distribute }
-    } finally { $lock.Dispose() }
+        throw "Migracao nao concluida: $failure"
+    }
+
 }
 
-$mutex=$null; $ownsMutex=$false
-try {
+function Get-PackageHashes([string]$PackagePath) {
+    $manifest=Join-Path $PackagePath 'SHA256_PS1.txt'
+    Assert-Physical $manifest $false
+    $result=@{}
+    foreach($line in [IO.File]::ReadAllLines($manifest)){
+        if($line -notmatch '^([A-Za-z0-9_.-]+\.ps1)\s+([A-Fa-f0-9]{64})$' -or $result.ContainsKey($Matches[1])){
+            throw 'Manifesto de distribuicao invalido.'
+        }
+        $result.Add($Matches[1],$Matches[2].ToUpperInvariant())
+    }
+    $expected=@($arquivos)+@('Instalar_TROCA_LOJAS.ps1')
+    if($result.Count -ne $expected.Count){throw 'Manifesto incompleto ou de outra versao.'}
+    foreach($name in $expected){
+        if(-not $result.ContainsKey($name)){throw "Manifesto sem $name. Use o manifesto da distribuicao correspondente."}
+        Assert-FileHash (Join-Path $PackagePath $name) $result[$name]
+    }
+    if($result[$resolvedor] -cne $hashResolvedor){throw 'Resolvedor diferente da baseline homologada.'}
+    return $result
+}
+
+function Open-InstallLock([string]$Path) {
+    $parent=Split-Path -Parent $Path
+    $null=Get-CaminhoFisicoContexto -Path $parent
+    if($null -ne (Get-Entry $Path)){
+        Assert-Physical $Path $false
+        $null=Get-CaminhoFisicoContexto -Path $Path
+    }
+    return [IO.File]::Open($Path,[IO.FileMode]::OpenOrCreate,[IO.FileAccess]::ReadWrite,[IO.FileShare]::None)
+}
+
+function Enter-AmbienteLock([string]$Base) {
+    return Open-InstallLock (Join-Path $Base 'TROCA_ARQ\CONFIG\troca_execucao.lock')
+}
+
+function Get-AmbientesInstalacao([hashtable]$Raizes) {
+    foreach($id in @('AFM','SGL')){
+        $base=$Raizes[$id]
+        if($null -eq (Get-Entry $base)){continue}
+        $null=Get-CaminhoFisicoContexto -Path $base
+        $signals=@('TROCA_ARQ','ARQ-CLIENTES') | Where-Object {$null -ne (Get-Entry (Join-Path $base $_))}
+        $arq=Get-Entry (Join-Path $base 'ARQ')
+        $configurado=$null -ne $arq -and $arq.LinkType -eq 'Junction'
+        try{
+            foreach($name in @('GERENCIA.EXE','BOCA.EXE')){Assert-Physical (Join-Path $base $name) $false}
+            if($configurado){
+                Assert-ArvoreOperacionalContexto -Base $base
+                Assert-Physical (Join-Path $base 'TROCA_ARQ\CONFIG\initialized.flag') $false
+                Assert-Physical (Join-Path $base 'TROCA_ARQ\lojas_map.csv') $false
+            }else{
+                $source=Join-Path $base 'ARQ'
+                Assert-Physical $source
+                $null=Read-INI-Empresa -Path (Join-Path $source 'CCPinfo.ini')
+            }
+        }catch{
+            if($configurado -or @($signals).Count -gt 0){throw "Ambiente $id configurado ou parcial invalido. $($_.Exception.Message)"}
+            Write-Warning "Ambiente $id indisponivel: $($_.Exception.Message)"
+            continue
+        }
+        [PSCustomObject]@{Id=$id; Base=$base; Configurado=$configurado}
+    }
+}
+
+function Select-AmbientesInstalacao([object[]]$Ambientes) {
+    if($Ambientes.Count -eq 0){throw 'Nenhum sistema valido encontrado.'}
+    if($Ambientes.Count -eq 1){return $Ambientes[0]}
+    $resposta=(Read-Host 'Escolha AFM, SGL ou AMBOS').Trim().ToUpperInvariant()
+    if($resposta -notin @('AFM','SGL','AMBOS')){throw 'Selecao invalida ou cancelada.'}
+    return $Ambientes | Where-Object {$resposta -eq 'AMBOS' -or $_.Id -eq $resposta}
+}
+
+function Get-ManagerArguments([string]$Name,[bool]$Troca,[bool]$Cadastro,[string]$Sistema='') {
+    $argsText = '-NoProfile -ExecutionPolicy Bypass -File "' + (Join-Path $destino $Name) + '"'
+    if ($Sistema -ne '') { $argsText += ' -Sistema ' + $Sistema }
+    if ($Troca) { $argsText += ' -HabilitarTroca' }
+    if ($Cadastro) { $argsText += ' -HabilitarCadastroAutomatico' }
+    return $argsText
+}
+
+function Get-OfficialShortcut([string]$Path,[object]$Shell,[string]$Target,[string]$Icon,[string]$WorkingDirectory,[string[]]$Arguments) {
+    if($null -eq (Get-Entry $Path)){return $null}
+    Assert-Physical $Path $false
+    $hash=(Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash
+    $link=$Shell.CreateShortcut($Path)
+    if($link.TargetPath.TrimEnd('\') -ine $Target.TrimEnd('\') -or
+        [Environment]::ExpandEnvironmentVariables($link.IconLocation) -ine [Environment]::ExpandEnvironmentVariables($Icon) -or
+        ($WorkingDirectory -ne '' -and $link.WorkingDirectory -ine $WorkingDirectory) -or
+        $link.Arguments -cnotin $Arguments){
+        throw "Atalho divergente preservado: $Path"
+    }
+    Assert-FileHash $Path $hash
+    return [PSCustomObject]@{Path=$Path; Hash=$hash; Arguments=[string]$link.Arguments}
+}
+
+function Get-ShortcutPlan([object[]]$Ambientes,[string]$Desktop,[object]$Shell,[object]$Legacy) {
+    Assert-PhysicalChain $Desktop
+    $legacyManagerPath=Join-Path $Desktop 'CCP - Troca de Lojas AFM-3000.lnk'
+    $legacyClientsPath=Join-Path $Desktop 'ARQ CLIENTES.lnk'
+    if(-not @($Ambientes | Where-Object Id -eq 'AFM').Count){
+        if($null -ne (Get-Entry $legacyManagerPath) -or $null -ne (Get-Entry $legacyClientsPath)){
+            throw 'Atalhos legados presentes sem ambiente AFM confirmado. Preserve-os para analise.'
+        }
+    }
+    foreach($envInfo in $Ambientes){
+        $id=$envInfo.Id
+        $target=Join-Path $envInfo.Base 'ARQ-CLIENTES'
+        $idx=if($id -eq 'AFM'){120}else{121}
+        $clientIcon="$icone,$idx"
+        $path=Join-Path $Desktop ("Troca de Lojas $id-3000.lnk")
+        $clientPath=Join-Path $Desktop ("ARQ CLIENTES - $id-3000.lnk")
+        $variants=@(foreach($t in @($false,$true)){foreach($c in @($false,$true)){Get-ManagerArguments $gerenciador $t $c $id}})
+        $current=Get-OfficialShortcut $path $Shell $powershell "$icone,46" $destino $variants
+        $client=Get-OfficialShortcut $clientPath $Shell $target $clientIcon '' @('')
+        $old=$null
+        $oldClient=$null
+        if($id -eq 'AFM'){
+            $oldArgs=@(foreach($name in $Legacy.Keys){foreach($t in @($false,$true)){foreach($c in @($false,$true)){Get-ManagerArguments $name $t $c}}})
+            $old=Get-OfficialShortcut $legacyManagerPath $Shell $powershell "$icone,46" $destino $oldArgs
+            $oldClient=Get-OfficialShortcut $legacyClientsPath $Shell $target "$icone,194" '' @('')
+        }
+        $argsText=Get-ManagerArguments $gerenciador ([bool]$HabilitarTroca) ([bool]$HabilitarCadastroAutomatico) $id
+        if($null -ne $old){
+            $argsText=Get-ManagerArguments $gerenciador ($old.Arguments -match ' -HabilitarTroca(?: |$)') ($old.Arguments -match ' -HabilitarCadastroAutomatico$') $id
+        }
+        if($null -ne $current){
+            if($null -ne $old -and $current.Arguments -cne $argsText){throw 'Configuracoes do atalho atual e legado divergem.'}
+            $argsText=$current.Arguments
+        }
+        [PSCustomObject]@{Path=$path;Target=$powershell;Icon="$icone,46";Working=$destino;Arguments=$argsText;Current=$current;Legacy=$old}
+        [PSCustomObject]@{Path=$clientPath;Target=$target;Icon=$clientIcon;Working='';Arguments='';Current=$client;Legacy=$oldClient}
+    }
+}
+
+function Publish-OfficialShortcut([object]$Plan,[object]$Shell) {
+    if($null -ne $Plan.Current){Assert-FileHash $Plan.Path $Plan.Current.Hash;return}
+    if($Plan.Working -eq ''){$null=Get-CaminhoFisicoContexto -Path $Plan.Target}
+    $temp=Join-Path (Split-Path -Parent $Plan.Path) ('CCP_'+[Guid]::NewGuid().ToString('N')+'.lnk')
+    try{
+        if($null -ne $Plan.Legacy){
+            Assert-FileHash $Plan.Legacy.Path $Plan.Legacy.Hash
+            [IO.File]::Copy($Plan.Legacy.Path,$temp,$false)
+        }
+        $link=$Shell.CreateShortcut($temp)
+        $link.TargetPath=$Plan.Target
+        $link.IconLocation=$Plan.Icon
+        $link.Arguments=$Plan.Arguments
+        if($Plan.Working -ne ''){$link.WorkingDirectory=$Plan.Working}
+        else{$link.WorkingDirectory=$Plan.Target}
+        $link.Save()
+        $null=Get-OfficialShortcut $temp $Shell $Plan.Target $Plan.Icon $Plan.Working @($Plan.Arguments)
+        [IO.File]::Move($temp,$Plan.Path)
+        $null=Get-OfficialShortcut $Plan.Path $Shell $Plan.Target $Plan.Icon $Plan.Working @($Plan.Arguments)
+    }finally{if([IO.File]::Exists($temp)){[IO.File]::Delete($temp)}}
+}
+
+function Get-ShaBytes([byte[]]$Bytes) {
+    $sha=[Security.Cryptography.SHA256]::Create()
+    try{return ([BitConverter]::ToString($sha.ComputeHash($Bytes))).Replace('-','')}
+    finally{$sha.Dispose()}
+}
+
+function Assert-LegacyManagersClosed {
+    foreach($proc in @(Get-CimInstance Win32_Process -Filter "Name='powershell.exe' OR Name='pwsh.exe' OR Name='powershell_ise.exe'" -ErrorAction Stop)){
+        if(-not $proc.CommandLine){throw "Linha de comando PowerShell indisponivel (PID $($proc.ProcessId))."}
+        foreach($name in $hashesAnteriores.Keys){
+            if($proc.CommandLine.IndexOf($name,[StringComparison]::OrdinalIgnoreCase) -ge 0){
+                throw "Feche o gerenciador legado (PID $($proc.ProcessId))."
+            }
+        }
+    }
+}
+
+function Write-InstallPending([string]$Path,[string]$Text){
+    $stream=[IO.File]::Open($Path,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
+    try{
+        $bytes=[Text.Encoding]::UTF8.GetBytes($Text)
+        $stream.Write($bytes,0,$bytes.Length)
+        $stream.Flush($true)
+    }finally{$stream.Dispose()}
+}
+
+function Invoke-InstalacaoMultissistema([hashtable]$Raizes,[string]$PackagePath,[string]$Desktop,[object]$Shell,[hashtable]$PackageHashes) {
+    # A entrada de producao conserva o mutex antigo. A coordenacao aqui e
+    # exclusiva, sem espera e anterior a qualquer mutacao por sistema.
+    New-PhysicalDir $destino
+    $distribution=Open-InstallLock (Join-Path $destino 'ccp_troca_arq_distribuicao.lock')
+    $locks=[ordered]@{}
+    $legacy=@{}
+    $legacyResolver=$null
+    $sharedJournal=Join-Path $destino 'ccp_troca_arq_distribuicao_pendente.txt'
+    try{
+        if($null -ne (Get-Entry $sharedJournal)){throw 'Distribuicao pendente. Preserve a contingencia.'}
+        $available=@(Get-AmbientesInstalacao $Raizes)
+        $selected=@(Select-AmbientesInstalacao $available)
+        $included=@($available | Where-Object {$_.Configurado -or $_.Id -in $selected.Id} | Sort-Object Id)
+        foreach($entry in @(Get-ChildItem -LiteralPath $destino -Filter '*.ps1' -Force)){
+            $name=$entry.Name
+            if($name -in $arquivos){Assert-FileHash $entry.FullName $PackageHashes[$name]; continue}
+            if($name -ieq $resolvedorAnterior){
+                Assert-FileHash $entry.FullName $hashResolvedor
+                $legacyResolver=$entry.FullName
+                continue
+            }
+            if(-not $hashesAnteriores.ContainsKey($name)){throw "Script instalado desconhecido: $name"}
+            Assert-Physical $entry.FullName $false
+            $null=Get-CaminhoFisicoContexto -Path $entry.FullName
+            # Nega novas leituras durante a verificacao das sessoes legadas.
+            # Delete e permitido para desativar o nome antigo ao concluir.
+            $handle=[IO.File]::Open($entry.FullName,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Delete)
+            try{
+                $memory=New-Object IO.MemoryStream
+                try{$handle.CopyTo($memory);$bytes=$memory.ToArray()}finally{$memory.Dispose()}
+                if((Get-ShaBytes $bytes) -cne $hashesAnteriores[$name]){throw "SHA256 legado divergente: $name"}
+                $legacy.Add($name,[PSCustomObject]@{Handle=$handle;Bytes=$bytes;Path=$entry.FullName})
+            }catch{$handle.Dispose();throw}
+        }
+        if($legacy.Count -gt 0){
+            if($null -eq $legacyResolver -or -not @($included | Where-Object {$_.Id -eq 'AFM' -and $_.Configurado}).Count){
+                throw 'Distribuicao legada sem dependencias ou ambiente AFM confirmado.'
+            }
+            Assert-LegacyManagersClosed
+        }
+        $installedCount=@($arquivos | Where-Object {$null -ne (Get-Entry (Join-Path $destino $_))}).Count
+        if($installedCount -ne 0 -and $installedCount -ne $arquivos.Count){throw 'Scripts compartilhados em estado parcial.'}
+        $plans=@(Get-ShortcutPlan $included $Desktop $Shell $legacy)
+        $mode=if($legacy.Count -gt 0){'ATUALIZAR'}elseif($installedCount -gt 0){'REINSTALAR'}else{'INSTALAR'}
+        Write-Host ('CCP_TROCA_ARQ v2.3.0 FINAL | Instalador v1.3.0 | Modo: '+$mode+' | Sistemas: '+($included.Id -join ', '))
+        if($legacy.Count -gt 0 -and (Read-Host 'Digite ATUALIZAR para migrar a distribuicao legada') -cne 'ATUALIZAR'){
+            throw 'Atualizacao cancelada.'
+        }
+        # Reserva primeiro todas as raizes configuradas, inclusive nao selecionadas.
+        foreach($envInfo in @($included | Where-Object Configurado)){
+            $locks.Add($envInfo.Base,(Enter-AmbienteLock $envInfo.Base))
+        }
+        foreach($envInfo in @($included | Where-Object Configurado)){
+            Initialize-Ambiente -afm $envInfo.Base -Locks $locks
+        }
+        foreach($envInfo in @($included | Where-Object {-not $_.Configurado})){
+            Initialize-Ambiente -afm $envInfo.Base -Locks $locks
+        }
+        if($legacy.Count -gt 0){Assert-LegacyManagersClosed}
+        $archiveRoot=Join-Path $destino 'CONTINGENCIA'
+        New-PhysicalDir $archiveRoot
+        $archive=Join-Path $archiveRoot ('distribuicao_'+(Get-Date -Format 'yyyyMMdd_HHmmss')+'_'+[Guid]::NewGuid().ToString('N'))
+        New-PhysicalDir $archive
+        foreach($name in $legacy.Keys){
+            $backup=Join-Path $archive $name
+            [IO.File]::WriteAllBytes($backup,$legacy[$name].Bytes)
+            Assert-FileHash $backup $hashesAnteriores[$name]
+        }
+        if($null -ne $legacyResolver){
+            $backup=Join-Path $archive $resolvedorAnterior
+            [IO.File]::Copy($legacyResolver,$backup,$false)
+            Assert-FileHash $backup $hashResolvedor
+        }
+        foreach($name in $arquivos){
+            $source=Join-Path $destino $name
+            if($null -ne (Get-Entry $source)){
+                $backup=Join-Path $archive $name
+                [IO.File]::Copy($source,$backup,$false)
+                Assert-FileHash $backup $PackageHashes[$name]
+            }
+        }
+        foreach($plan in $plans){
+            foreach($link in @($plan.Current,$plan.Legacy)){
+                if($null -eq $link){continue}
+                Assert-FileHash $link.Path $link.Hash
+                $backup=Join-Path $archive (Split-Path -Leaf $link.Path)
+                [IO.File]::Copy($link.Path,$backup,$false)
+                Assert-FileHash $backup $link.Hash
+            }
+        }
+        $record=[PSCustomObject]@{
+            INICIO=(Get-Date -Format s)
+            MODO=$mode
+            CONTINGENCIA=$archive
+            AMBIENTES=@($included.Base)
+            ATALHOS=@($plans.Path)
+            LEGADOS=@($legacy.Keys)
+        }
+        $journalText=$record | ConvertTo-Json
+        Write-InstallPending (Join-Path $archive 'distribuicao.json') $journalText
+        Write-InstallPending $sharedJournal $journalText
+        $records=@(foreach($envInfo in $included){
+            $config=Join-Path $envInfo.Base 'TROCA_ARQ\CONFIG'
+            $installPending=Join-Path $config 'instalacao_pendente.txt'
+            $pending=Join-Path $config 'troca_pendente.txt'
+            Write-InstallPending $installPending $journalText
+            Write-InstallPending $pending 'INSTALACAO_DISTRIBUICAO_PENDENTE'
+            $installPending
+            $pending
+        })
+        foreach($name in $arquivos){
+            Publish-DistributionFile (Join-Path $PackagePath $name) (Join-Path $destino $name) $PackageHashes[$name]
+        }
+        foreach($plan in $plans){Publish-OfficialShortcut $plan $Shell}
+        foreach($name in $arquivos){Assert-FileHash (Join-Path $destino $name) $PackageHashes[$name]}
+        foreach($plan in $plans){
+            if($null -eq (Get-OfficialShortcut $plan.Path $Shell $plan.Target $plan.Icon $plan.Working @($plan.Arguments))){throw "Atalho publicado ausente: $($plan.Path)"}
+        }
+        foreach($plan in $plans){
+            if($null -ne $plan.Legacy){
+                Assert-FileHash $plan.Legacy.Path $plan.Legacy.Hash
+                [IO.File]::Delete($plan.Legacy.Path)
+            }
+        }
+        foreach($name in $legacy.Keys){[IO.File]::Delete($legacy[$name].Path)}
+        if($null -ne $legacyResolver){Assert-FileHash $legacyResolver $hashResolvedor;[IO.File]::Delete($legacyResolver)}
+        foreach($path in $records){[IO.File]::Delete($path)}
+        [IO.File]::Delete($sharedJournal)
+        Write-Host ('Distribuicao concluida. Contingencia: '+$archive) -ForegroundColor Green
+    }finally{
+        # Libera as raizes em ordem inversa de aquisicao, depois as reservas
+        # de scripts legados e, por ultimo, o lock de distribuicao.
+        $roots=@($locks.Keys); [Array]::Reverse($roots)
+        foreach($root in $roots){$locks[$root].Dispose()}
+        foreach($item in $legacy.Values){$item.Handle.Dispose()}
+        $distribution.Dispose()
+    }
+}
+
+$mutex=$null
+$ownsMutex=$false
+try{
     $mutex=[Threading.Mutex]::new($false,'Global\CCP_TROCA_LOJAS_INSTALACAO')
-    try { $ownsMutex=$mutex.WaitOne(0) } catch [Threading.AbandonedMutexException] { $ownsMutex=$true }
+    try{$ownsMutex=$mutex.WaitOne(0)}catch [Threading.AbandonedMutexException]{$ownsMutex=$true}
     if(-not $ownsMutex){throw 'Outro instalador em execucao.'}
+    Assert-PhysicalChain $PSScriptRoot
+    Assert-PhysicalChain $destino
+    $packageHashes=Get-PackageHashes $PSScriptRoot
+    . (Join-Path $PSScriptRoot $contexto)
+    $raizes=@{}
+    foreach($id in @('AFM','SGL')){$raizes[$id]=(Resolve-SistemaContexto -Sistema $id)['RaizOficial']}
+    . (Join-Path $PSScriptRoot $resolvedor) -BasePath $raizes.AFM -CNPJ '00000000000000' -SomenteFuncoes
     $desktop=[Environment]::GetFolderPath([Environment+SpecialFolder]::DesktopDirectory)
     Assert-Physical $desktop
-    $atalho=Join-Path $desktop 'CCP - Troca de Lojas AFM-3000.lnk'
     $powershell=Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
     $icone=Join-Path $env:SystemRoot 'System32\shell32.dll'
     foreach($path in @($powershell,$icone)){Assert-Physical $path $false}
     $shell=New-Object -ComObject WScript.Shell
-    $plan=Get-DistributionPlan $PSScriptRoot $atalho $shell
-    Assert-ManagerClosed
-    Write-Host ('Modo: ' + $plan.Mode + ' | Gerenciador v2.2.1 / Instalador v1.2.1') -ForegroundColor Cyan
-    if($plan.Mode -ceq 'ATUALIZAR'){
-        Write-Host 'Bases, CSV, Junction, INIs, logs e configuracao do atalho serao preservados.'
-        if((Read-Host 'Digite ATUALIZAR para preservar a versao anterior em contingencia e instalar a v2.2.1') -cne 'ATUALIZAR'){throw 'Atualizacao cancelada.'}
-    }
-    . (Join-Path $PSScriptRoot $resolvedor) -BasePath $afm -CNPJ '00000000000000' -SomenteFuncoes
-    Initialize-Afm -Distribute { Install-Distribution $PSScriptRoot $atalho $shell $plan }
-    Write-Host 'Instalacao concluida. Ambiente AFM validado.' -ForegroundColor Green
-    Write-Host ('Atalho: ' + $atalho)
-    Write-Host ('Atalho: ' + $plan.ClientsShortcut.Path)
-} catch {
-    Write-Host ('ERRO: ' + $_.Exception.Message) -ForegroundColor Red
-    Write-Host 'Instalacao nao concluida. Preserve logs, pendencias e CONTINGENCIA; acione suporte antes de repetir.' -ForegroundColor Yellow
+    Invoke-InstalacaoMultissistema $raizes $PSScriptRoot $desktop $shell $packageHashes
+}catch{
+    Write-Host ('ERRO: '+$_.Exception.Message) -ForegroundColor Red
+    Write-Host 'Instalacao nao concluida. Confira logs, pendencias e CONTINGENCIA antes de repetir.' -ForegroundColor Yellow
     exit 1
-} finally {
+}finally{
     if($null -ne $mutex){if($ownsMutex){$mutex.ReleaseMutex()};$mutex.Dispose()}
 }

@@ -5,7 +5,7 @@ $ErrorActionPreference='Stop'
 $ProgressPreference='SilentlyContinue'
 $repo=Split-Path -Parent $PSScriptRoot
 $script:originals=@{}
-foreach($file in @('CCP_TROCA_ARQ_AFM3000_ResolverPasta_INI_F_v0.1.ps1','CCP_TROCA_ARQ_AFM3000_Gerenciador_v2.2.1.ps1')) {
+foreach($file in @('CCP_TROCA_ARQ_Contexto.ps1','CCP_TROCA_ARQ_ResolverPasta_INI_F.ps1','CCP_TROCA_LOJAS.ps1')) {
     $tokens=$null; $errors=$null
     $ast=[Management.Automation.Language.Parser]::ParseFile((Join-Path $repo $file),[ref]$tokens,[ref]$errors)
     if(@($errors).Count){throw ($errors | Out-String)}

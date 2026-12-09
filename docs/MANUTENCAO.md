@@ -1,40 +1,16 @@
-# Manutenção, integridade e distribuição
+# Manutenção e empacotamento
 
-[Voltar ao README](../README.md)
+Issue #3, branch feature/3-multissistema-v2.3. Gerenciador v2.3.0 FINAL, instalador v1.3.0, resolvedor INI-F v0.1. O nome do repositório permanece ccp-troca-arq-afm3000.
 
-## Componentes da v2.2.1
+A partir da v2.3.0, o padrão de distribuição é CCP_TROCA_ARQ_vX.Y.Z.zip, sem a versão do instalador no nome. Inclua exclusivamente, na raiz:
 
-Gerenciador v2.2.1, instalador v1.2.1 e resolvedor INI-F v0.1. Os três PS1 ficam na raiz; a dependência usa PSScriptRoot. Gerenciador, instalador e testes usam UTF-8 com BOM e CRLF. O resolvedor mantém seu formato original UTF-8 sem BOM e LF; `.gitattributes` preserva os bytes dos PS1. A baseline v2.1 permanece no histórico Git; `docs/historico/` não deve ser reescrito como especificação atual.
+- Instalar_TROCA_LOJAS.ps1
+- CCP_TROCA_LOJAS.ps1
+- CCP_TROCA_ARQ_Contexto.ps1
+- CCP_TROCA_ARQ_ResolverPasta_INI_F.ps1
+- SHA256_PS1.txt
+- README.txt
 
-Pacote local: `dist/CCP_TROCA_ARQ_AFM3000_v2.2.1_Instalador_v1.2.1.zip`. Contém somente os três scripts, SHA256_PS1.txt, README, CHANGELOG, CONTRIBUTING, SECURITY e docs. Não contém bases, estado operacional ou scripts antigos de cliente. A criação do ZIP não constitui publicação.
+Finalize os scripts antes de gerar o manifesto dos quatro PS1. Preserve os hashes históricos incorporados para migração. Gerenciador, contexto e instalador usam UTF-8 BOM e CRLF. O INI-F v0.1 mantém os bytes em UTF-8 sem BOM e LF. README.txt usa UTF-8 BOM e CRLF para leitura no Windows. Verifique sintaxe em PowerShell 5.1 e confira lista exata, CRC, conteúdo e SHA-256 do ZIP. SHA-256 não comprova procedência sem uma referência confiável.
 
-## Ordem obrigatória dos hashes
-
-1. Finalizar o gerenciador v2.2.1 e conferir que o resolvedor v0.1 permanece inalterado.
-2. Calcular SHA-256 desses dois arquivos e atualizar o mapa `$hashes` do instalador.
-3. Preservar `$hashesAnteriores` com os hashes homologados da v2.1 e v2.2, sem recalculá-los a partir de arquivos divergentes.
-4. Finalizar o instalador e calcular seu SHA-256.
-5. Gerar SHA256_PS1.txt com os três scripts; não há hash autorreferente embutido no instalador.
-6. Criar o ZIP e verificar os hashes dos bytes arquivados contra o manifesto.
-
-```powershell
-Get-ChildItem -LiteralPath . -Filter '*.ps1' -File | Get-FileHash -Algorithm SHA256
-```
-
-Hash não substitui assinatura digital nem comprova procedência. Nunca alterar hashes para aceitar um arquivo anterior modificado.
-
-## Testes e revisão
-
-O repositório contém `tests/Test-ExclusaoFisica.ps1`, `tests/Test-AjustesCadastroSelecao.ps1`, `tests/Test-InstaladorV12.ps1` e `tests/Test-Integridade.ps1`. Executar em Windows PowerShell 5.1. O teste do instalador requer WScript.Shell/COM, volume local NTFS para fixtures e checkout Git contendo a baseline v2.1. A fixture v2.2 reverte somente nome/rótulo da v2.2.1 e só é aceita se reproduzir exatamente o hash v2.2 homologado. Esses testes não acompanham o ZIP operacional.
-
-Testes do instalador extraem funções por AST e usam TEMP; a entrada do instalador mantém caminhos fixos de produção. Não usar o instalador como ferramenta genérica para criar ambientes de teste. Não repetir bateria funcional já homologada sem alteração de risco; documentar separadamente execução automatizada, revisão estática, confirmação do operador e limitações.
-
-## Contingência e publicação futura
-
-O instalador arquiva os scripts instalados e o atalho antes de publicar a atualização, sob lock e journal. Não apagar CONTINGENCIA nem pendências para desbloquear uma atualização incompleta. Suporte deve analisar e preservar evidências; restauração de scripts não reverte exclusão física de bases.
-
-Nenhuma publicação foi autorizada/executada neste bloco. Para release futura, revisar autorização corporativa, privacidade, licença, evidências, hashes e conteúdo do pacote antes de criar tag/release ou enviar arquivos. Não gerar distribuição a partir de diretórios de dados de clientes. O pacote pretendido não é EXE nem multissistema.
-
-Não há licença pública definida. Materiais do AFM e dados de clientes não fazem parte da distribuição.
-
-Para validar somente o adendo, use powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tests\Test-InstaladorV12.ps1 -Only '^ADENDO'. O filtro executa 11 cenários próprios e não repete os 48 anteriores. Test-Integridade.ps1 valida manifesto, hashes internos, os dois hashes anteriores e sintaxe. A homologação operacional das entregas v2.2/v1.2 e v2.2.1/v1.2.1 foi confirmada pelo operador em 08/12/2026. Total acumulado de 59 cenários aprovados nas respectivas etapas, sem nova execução funcional neste encerramento. Estado concluído, homologado e operacional; publicação pendente. Evidência visual, confirmação do operador e execução automatizada permanecem diferenciadas em HOMOLOGACAO.md.
+Documentação técnica, testes, imagens, pacotes anteriores e dados operacionais ficam fora do ZIP. Preserve a distribuição publicada v2.2.1. Consulte [Homologação](HOMOLOGACAO.md) antes de publicar. O ZIP local da v2.3.0 está pronto para revisão, com publicação pendente.

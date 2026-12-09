@@ -1,3 +1,15 @@
+# Segurança vigente — v2.3.0
+
+O isolamento é por raiz, com verificação de caminhos físicos e lock exclusivo para mutações locais. Aliases e reparse points fora do contrato bloqueiam. Processos relevantes são identificados por caminho físico via CIM. Caminho não verificável, origem desconhecida ou falha na consulta bloqueiam. O acesso exclusivo é momentâneo e a exceção ABCFARMA.DAT vale apenas na troca por Junction.
+
+A distribuição usa lock exclusivo compartilhado com as sessões dos gerenciadores e valida os ambientes configurados. Para versões legadas, reserva scripts e verifica linhas de comando. Feche todas as sessões antes de atualizar, pois chamadas indiretas ou comandos não identificáveis limitam a detecção. Preserve backups e estados pendentes. Use somente cópias secundárias e encaminhe incidentes sem expor dados de clientes.
+
+---
+
+## Referência histórica da v2.2.1 e anteriores
+
+O conteúdo abaixo registra o comportamento anterior. Para a v2.3.0, prevalece a seção vigente acima.
+
 # Segurança operacional
 
 [Voltar ao README](../README.md)

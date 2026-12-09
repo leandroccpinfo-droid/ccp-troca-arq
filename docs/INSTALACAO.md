@@ -1,3 +1,17 @@
+# Instalação, atualização e reinstalação — v1.3.0
+
+Use o [manual de suporte](../README.txt) após extrair CCP_TROCA_ARQ_v2.3.0.zip localmente e verificar o manifesto. O instalador requer Windows PowerShell 5.1, C: em NTFS, CIM, COM WScript.Shell e acesso à área de trabalho. AFM ou SGL precisam estar instalados com GERENCIA.EXE e BOCA.EXE físicos. Feche todos os gerenciadores e prepare backup recuperável.
+
+Um único sistema válido é selecionado diretamente. Se ambos estiverem válidos, escolha AFM, SGL ou AMBOS. Em instalação nova, confirme INSTALAR após conferir a origem, o destino e a identidade da ARQ física. A atualização das versões v2.1 FINAL, v2.2 e v2.2.1 reconhece hashes oficiais e pede ATUALIZAR. Reinstalação valida a estrutura e preserva os atalhos compatíveis. Para adicionar o segundo sistema, prepare sua raiz e confirme sua migração. A árvore existente é coordenada mesmo quando não selecionada.
+
+Os scripts ficam em C:\TOOLSCCP\TROCA_LOJAS. Os atalhos Troca de Lojas AFM-3000 e Troca de Lojas SGL-3000 usam Shell32.dll,46 e passam -Sistema AFM e -Sistema SGL. ARQ CLIENTES - AFM-3000 e ARQ CLIENTES - SGL-3000 apontam às respectivas pastas ARQ-CLIENTES e usam Shell32.dll,120 e ,121. Legados oficiais vão à contingência antes da remoção, que só ocorre após validar os substitutos. Atalhos divergentes são preservados e bloqueiam a distribuição.
+
+---
+
+## Referência histórica da v2.2.1 e anteriores
+
+O conteúdo abaixo registra o comportamento anterior. Para a v2.3.0, prevalece a seção vigente acima.
+
 # Instalação e atualização — instalador v1.2.1
 
 [Voltar ao README](../README.md)

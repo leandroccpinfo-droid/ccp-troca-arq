@@ -1,3 +1,15 @@
+# Contingência vigente — v2.3.0
+
+Identifique sistema e raiz antes de coletar evidências. Preserve CONFIG, LOGS, CSV e backups, Junctions e diretórios temporários da raiz. V consulta o estado sem executar recuperação. Nunca restaure cadastro para uma base parcialmente removida.
+
+Distribuição incompleta pode impedir a abertura pelo ccp_troca_arq_distribuicao_pendente.txt na pasta compartilhada. Preserve esse journal, as pendências das raízes e C:\TOOLSCCP\TROCA_LOJAS\CONTINGENCIA\distribuicao_<data>_<GUID>, incluindo distribuicao.json. Não apague journals ou locks para desbloquear. O responsável técnico deve verificar quais scripts e atalhos foram publicados e conferir ambos os ambientes. Não há rollback automático da distribuição nem transação única entre raízes, código e atalhos.
+
+---
+
+## Referência histórica da v2.2.1 e anteriores
+
+O conteúdo abaixo registra o comportamento anterior. Para a v2.3.0, prevalece a seção vigente acima.
+
 # Contingência e diagnóstico
 
 [Voltar ao README](../README.md)
