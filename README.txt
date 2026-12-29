@@ -1,7 +1,8 @@
 ﻿CCP_TROCA_ARQ | Manual para o suporte técnico
 CCP Informática. Autoria dos scripts e responsabilidade técnica: Leandro Vilela (CCP_info).
-Gerenciador v2.3.0 FINAL, instalador v1.3.0, resolvedor INI-F v0.1.
-Homologação operacional aprovada em 09/12/2026. Publicação pendente.
+Gerenciador v2.3.0 FINAL, instalador v1.3.1, resolvedor INI-F v0.1.
+Correção emergencial da Issue #5, sem testes prévios. Validação no cliente
+pendente. A homologação de 09/12/2026 vale para o instalador v1.3.0.
 
 1. FINALIDADE E REQUISITOS
 
@@ -22,7 +23,9 @@ e registros próprios. Os scripts ficam em um diretório compartilhado.
 
 2. INSTALAÇÃO NOVA
 
-1) Extraia CCP_TROCA_ARQ_v2.3.0.zip para uma pasta local. Mantenha juntos os
+1) Confira se o pacote inclui o instalador v1.3.1. O ZIP original da v2.3.0
+   contém o instalador v1.3.0. Extraia o pacote corrigido em uma pasta
+   local física, fora do OneDrive e da Área de Trabalho. Mantenha juntos os
    quatro scripts PS1, SHA256_PS1.txt e README.txt. Nessa pasta, confira:
 
    Get-ChildItem -File -Filter '*.ps1' | Get-FileHash -Algorithm SHA256
@@ -69,6 +72,12 @@ CONTINGENCIA\distribuicao_<data>_<GUID> guarda cópias e distribuicao.json.
 Por raiz: ARQ (Junction), ARQ-CLIENTES\<identificador>\ARQ (base física),
 ARQ-CLIENTES\ARQ (entrada para cadastro A), TROCA_ARQ\lojas_map.csv e
 backups, TROCA_ARQ\CONFIG e TROCA_ARQ\LOGS.
+
+O instalador consulta a Área de Trabalho oficial da conta atual. Se houver
+pastas de nuvem, a raiz do OneDrive precisa estar registrada para essa conta.
+Junctions, links simbólicos e atalhos .lnk com atributo ReparsePoint bloqueiam
+a instalação. Em caso de bloqueio, preserve os arquivos e informe o erro ao
+responsável técnico. Não altere o OneDrive nem redirecione pastas.
 
 Atalhos na área de trabalho da conta que instalou:
 - Troca de Lojas AFM-3000: gerenciador com -Sistema AFM, Shell32.dll,46.
@@ -129,6 +138,8 @@ transação única.
 
 7. HISTÓRICO CONSOLIDADO
 
+- v2.3.0 / instalador v1.3.1: validação da Área de Trabalho no OneDrive
+  para criação, atualização e backup de atalhos.
 - v2.3.0 / instalador v1.3.0: AFM e SGL, processos por caminho físico,
   isolamento por raiz, distribuição compartilhada e quatro atalhos.
 - v2.2.1 / instalador v1.2.1: atalho ARQ CLIENTES com ícone 194,
