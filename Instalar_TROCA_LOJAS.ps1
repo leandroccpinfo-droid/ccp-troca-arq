@@ -1,5 +1,5 @@
 ﻿# CCP_TROCA_ARQ v2.3.0 FINAL
-# Instalador v1.3.0 - instalacao, atualizacao verificada e reinstalacao
+# Instalador v1.3.1 - instalacao, atualizacao verificada e reinstalacao
 # Windows PowerShell 5.1
 [CmdletBinding()]
 param([switch]$HabilitarTroca = $true, [switch]$HabilitarCadastroAutomatico = $true)
@@ -461,7 +461,112 @@ function Get-ManagerArguments([string]$Name,[bool]$Troca,[bool]$Cadastro,[string
     return $argsText
 }
 
+# A excecao de nuvem vale somente no caminho do Desktop oficial.
+function Get-OneDriveDesktopRoot([string]$Desktop) {
+    $sid=[Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+    $machine=[Microsoft.Win32.RegistryKey]::OpenBaseKey('LocalMachine','Registry64')
+    try {
+        $manager=$machine.OpenSubKey('SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\SyncRootManager')
+        if($null -eq $manager){throw 'Registro de sincronizacao do Windows indisponivel.'}
+        try {
+            $roots=@(foreach($id in $manager.GetSubKeyNames()){
+                $users=$manager.OpenSubKey("$id\UserSyncRoots")
+                if($null -eq $users){continue}
+                try {$folder=$users.GetValue($sid)} finally {$users.Dispose()}
+                if($folder -isnot [string] -or $folder -notmatch '^[A-Za-z]:\\'){continue}
+                $root=[IO.Path]::GetFullPath($folder).TrimEnd('\')
+                if(-not $Desktop.StartsWith($root+'\',[StringComparison]::OrdinalIgnoreCase)){continue}
+                if(($id -ine "OneDrive!$sid" -and $id -notlike "OneDrive!$sid!?*") -or $root.Length -le 2){
+                    throw "Provedor ou raiz de sincronizacao inesperada: $Desktop"
+                }
+                $root
+            })
+        } finally {$manager.Dispose()}
+    } finally {$machine.Dispose()}
+    if($roots.Count -ne 1){throw "Raiz OneDrive ausente ou ambigua para a conta atual: $Desktop"}
+    return $roots[0]
+}
+
+function Assert-CloudDirectory([string]$Path) {
+    if(-not ('CCP.DesktopCloud' -as [type])){
+        Add-Type -TypeDefinition @'
+using System;
+using System.ComponentModel;
+using System.IO;
+using System.Runtime.InteropServices;
+namespace CCP {
+    public static class DesktopCloud {
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+        private struct FindData {
+            public FileAttributes Attributes;
+            public System.Runtime.InteropServices.ComTypes.FILETIME Creation, Access, Write;
+            public uint SizeHigh, SizeLow, ReparseTag, Reserved;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)] public string Name;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 14)] public string AlternateName;
+        }
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        private static extern IntPtr FindFirstFile(string path, out FindData data);
+        [DllImport("kernel32.dll")]
+        private static extern bool FindClose(IntPtr handle);
+
+        public static bool IsCloudDirectory(string path) {
+            FindData data;
+            IntPtr handle = FindFirstFile(path, out data);
+            if (handle == new IntPtr(-1)) throw new Win32Exception(Marshal.GetLastWin32Error());
+            try {
+                const FileAttributes required = FileAttributes.Directory | FileAttributes.ReparsePoint;
+                // IO_REPARSE_TAG_CLOUD e variantes CLOUD_1 a CLOUD_F.
+                return (data.Attributes & required) == required &&
+                       (data.ReparseTag & 0xFFFF0FFFu) == 0x9000001Au;
+            } finally { FindClose(handle); }
+        }
+    }
+}
+'@
+    }
+    if(-not [CCP.DesktopCloud]::IsCloudDirectory($Path)){throw "Reparse point nao autorizado no Desktop: $Path"}
+}
+
+function Assert-OfficialDesktop([string]$Desktop) {
+    $official=[Environment]::GetFolderPath([Environment+SpecialFolder]::DesktopDirectory)
+    if([string]::IsNullOrWhiteSpace($official) -or
+       -not [string]::Equals($Desktop,$official,[StringComparison]::OrdinalIgnoreCase)){
+        throw 'Area de trabalho oficial ausente ou divergente.'
+    }
+    $cursor=[IO.DirectoryInfo]::new($Desktop)
+    if($null -eq $cursor.Parent -or -not [string]::Equals($cursor.FullName,$Desktop,[StringComparison]::OrdinalIgnoreCase)){
+        throw "Caminho do Desktop invalido: $Desktop"
+    }
+    # Valide de cima para baixo, antes de consultar cada descendente.
+    $chain=[Collections.Generic.Stack[string]]::new()
+    while($null -ne $cursor){$chain.Push($cursor.FullName); $cursor=$cursor.Parent}
+    $root=$null
+    foreach($dir in $chain){
+        $attributes=[IO.File]::GetAttributes($dir)
+        if(-not ($attributes -band [IO.FileAttributes]::Directory)){throw "Diretorio do Desktop invalido: $dir"}
+        if($attributes -band [IO.FileAttributes]::ReparsePoint){
+            if($null -eq $root){$root=Get-OneDriveDesktopRoot $Desktop}
+            if(-not ($dir+'\').StartsWith($root+'\',[StringComparison]::OrdinalIgnoreCase)){
+                throw "Redirecionamento acima do OneDrive: $dir"
+            }
+            Assert-CloudDirectory $dir
+        }
+    }
+}
+
+function Assert-DesktopShortcutPath([string]$Path) {
+    if([IO.Path]::GetExtension($Path) -ine '.lnk'){throw "Extensao de atalho invalida: $Path"}
+    Assert-OfficialDesktop ([IO.Path]::GetDirectoryName($Path))
+}
+
+function Assert-DesktopShortcutHash([string]$Path,[string]$Expected) {
+    Assert-DesktopShortcutPath $Path
+    Assert-Physical $Path $false
+    if((Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash -cne $Expected){throw "SHA256 divergente: $Path"}
+}
+
 function Get-OfficialShortcut([string]$Path,[object]$Shell,[string]$Target,[string]$Icon,[string]$WorkingDirectory,[string[]]$Arguments) {
+    Assert-DesktopShortcutPath $Path
     if($null -eq (Get-Entry $Path)){return $null}
     Assert-Physical $Path $false
     $hash=(Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash
@@ -472,12 +577,12 @@ function Get-OfficialShortcut([string]$Path,[object]$Shell,[string]$Target,[stri
         $link.Arguments -cnotin $Arguments){
         throw "Atalho divergente preservado: $Path"
     }
-    Assert-FileHash $Path $hash
+    Assert-DesktopShortcutHash $Path $hash
     return [PSCustomObject]@{Path=$Path; Hash=$hash; Arguments=[string]$link.Arguments}
 }
 
 function Get-ShortcutPlan([object[]]$Ambientes,[string]$Desktop,[object]$Shell,[object]$Legacy) {
-    Assert-PhysicalChain $Desktop
+    Assert-OfficialDesktop $Desktop
     $legacyManagerPath=Join-Path $Desktop 'CCP - Troca de Lojas AFM-3000.lnk'
     $legacyClientsPath=Join-Path $Desktop 'ARQ CLIENTES.lnk'
     if(-not @($Ambientes | Where-Object Id -eq 'AFM').Count){
@@ -516,13 +621,18 @@ function Get-ShortcutPlan([object[]]$Ambientes,[string]$Desktop,[object]$Shell,[
 }
 
 function Publish-OfficialShortcut([object]$Plan,[object]$Shell) {
-    if($null -ne $Plan.Current){Assert-FileHash $Plan.Path $Plan.Current.Hash;return}
+    if($null -ne $Plan.Current){Assert-DesktopShortcutHash $Plan.Path $Plan.Current.Hash;return}
     if($Plan.Working -eq ''){$null=Get-CaminhoFisicoContexto -Path $Plan.Target}
     $temp=Join-Path (Split-Path -Parent $Plan.Path) ('CCP_'+[Guid]::NewGuid().ToString('N')+'.lnk')
+    Assert-DesktopShortcutPath $temp
+    if($null -ne (Get-Entry $temp)){throw "Arquivo temporario ja existente: $temp"}
+    $created=$false
     try{
         if($null -ne $Plan.Legacy){
-            Assert-FileHash $Plan.Legacy.Path $Plan.Legacy.Hash
+            Assert-DesktopShortcutHash $Plan.Legacy.Path $Plan.Legacy.Hash
             [IO.File]::Copy($Plan.Legacy.Path,$temp,$false)
+            $created=$true
+            Assert-DesktopShortcutHash $temp $Plan.Legacy.Hash
         }
         $link=$Shell.CreateShortcut($temp)
         $link.TargetPath=$Plan.Target
@@ -531,10 +641,23 @@ function Publish-OfficialShortcut([object]$Plan,[object]$Shell) {
         if($Plan.Working -ne ''){$link.WorkingDirectory=$Plan.Working}
         else{$link.WorkingDirectory=$Plan.Target}
         $link.Save()
-        $null=Get-OfficialShortcut $temp $Shell $Plan.Target $Plan.Icon $Plan.Working @($Plan.Arguments)
+        $created=$true
+        $saved=Get-OfficialShortcut $temp $Shell $Plan.Target $Plan.Icon $Plan.Working @($Plan.Arguments)
+        if($null -eq $saved){throw "Atalho temporario ausente: $temp"}
+        Assert-DesktopShortcutPath $Plan.Path
         [IO.File]::Move($temp,$Plan.Path)
+        $created=$false
+        Assert-DesktopShortcutHash $Plan.Path $saved.Hash
         $null=Get-OfficialShortcut $Plan.Path $Shell $Plan.Target $Plan.Icon $Plan.Working @($Plan.Arguments)
-    }finally{if([IO.File]::Exists($temp)){[IO.File]::Delete($temp)}}
+    }finally{
+        if($created){
+            Assert-DesktopShortcutPath $temp
+            if($null -ne (Get-Entry $temp)){
+                Assert-Physical $temp $false
+                [IO.File]::Delete($temp)
+            }
+        }
+    }
 }
 
 function Get-ShaBytes([byte[]]$Bytes) {
@@ -608,7 +731,7 @@ function Invoke-InstalacaoMultissistema([hashtable]$Raizes,[string]$PackagePath,
         if($installedCount -ne 0 -and $installedCount -ne $arquivos.Count){throw 'Scripts compartilhados em estado parcial.'}
         $plans=@(Get-ShortcutPlan $included $Desktop $Shell $legacy)
         $mode=if($legacy.Count -gt 0){'ATUALIZAR'}elseif($installedCount -gt 0){'REINSTALAR'}else{'INSTALAR'}
-        Write-Host ('CCP_TROCA_ARQ v2.3.0 FINAL | Instalador v1.3.0 | Modo: '+$mode+' | Sistemas: '+($included.Id -join ', '))
+        Write-Host ('CCP_TROCA_ARQ v2.3.0 FINAL | Instalador v1.3.1 | Modo: '+$mode+' | Sistemas: '+($included.Id -join ', '))
         if($legacy.Count -gt 0 -and (Read-Host 'Digite ATUALIZAR para migrar a distribuicao legada') -cne 'ATUALIZAR'){
             throw 'Atualizacao cancelada.'
         }
@@ -648,7 +771,7 @@ function Invoke-InstalacaoMultissistema([hashtable]$Raizes,[string]$PackagePath,
         foreach($plan in $plans){
             foreach($link in @($plan.Current,$plan.Legacy)){
                 if($null -eq $link){continue}
-                Assert-FileHash $link.Path $link.Hash
+                Assert-DesktopShortcutHash $link.Path $link.Hash
                 $backup=Join-Path $archive (Split-Path -Leaf $link.Path)
                 [IO.File]::Copy($link.Path,$backup,$false)
                 Assert-FileHash $backup $link.Hash
@@ -684,7 +807,7 @@ function Invoke-InstalacaoMultissistema([hashtable]$Raizes,[string]$PackagePath,
         }
         foreach($plan in $plans){
             if($null -ne $plan.Legacy){
-                Assert-FileHash $plan.Legacy.Path $plan.Legacy.Hash
+                Assert-DesktopShortcutHash $plan.Legacy.Path $plan.Legacy.Hash
                 [IO.File]::Delete($plan.Legacy.Path)
             }
         }
@@ -717,7 +840,7 @@ try{
     foreach($id in @('AFM','SGL')){$raizes[$id]=(Resolve-SistemaContexto -Sistema $id)['RaizOficial']}
     . (Join-Path $PSScriptRoot $resolvedor) -BasePath $raizes.AFM -CNPJ '00000000000000' -SomenteFuncoes
     $desktop=[Environment]::GetFolderPath([Environment+SpecialFolder]::DesktopDirectory)
-    Assert-Physical $desktop
+    Assert-OfficialDesktop $desktop
     $powershell=Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
     $icone=Join-Path $env:SystemRoot 'System32\shell32.dll'
     foreach($path in @($powershell,$icone)){Assert-Physical $path $false}

@@ -1,5 +1,11 @@
 # Histórico de versões
 
+## v2.3.0 FINAL + instalador v1.3.1 — em revisão
+
+- Issue #5. A validação dos atalhos passa a reconhecer diretórios de nuvem na Área de Trabalho oficial vinculada ao OneDrive da conta atual. A verificação física dos arquivos de atalho e dos diretórios operacionais permanece em vigor.
+- Manifesto SHA-256 atualizado. Gerenciador, contexto multissistema e resolvedor INI-F preservados byte a byte.
+- Manutenção emergencial sem testes prévios. Validação operacional no cliente pendente. A distribuição original v2.3.0 permanece intacta.
+
 ## v2.3.0 FINAL + instalador v1.3.0 — 09/12/2026
 
 - Issue #3, branch feature/3-multissistema-v2.3. AFM e SGL usam contexto fixo, processos por caminho físico e estado isolado por raiz.

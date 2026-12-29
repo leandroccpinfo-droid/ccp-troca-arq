@@ -1,6 +1,10 @@
-# Instalação, atualização e reinstalação — v1.3.0
+# Instalação, atualização e reinstalação — v1.3.1
 
-Use o [manual de suporte](../README.txt) após extrair CCP_TROCA_ARQ_v2.3.0.zip localmente e verificar o manifesto. O instalador requer Windows PowerShell 5.1, C: em NTFS, CIM, COM WScript.Shell e acesso à área de trabalho. AFM ou SGL precisam estar instalados com GERENCIA.EXE e BOCA.EXE físicos. Feche todos os gerenciadores e prepare backup recuperável.
+Use o [manual de suporte](../README.txt) com o [pacote de revisão da Issue #5](MANUTENCAO.md). Extraia-o em uma pasta física local fora do OneDrive, confira o manifesto e confirme a versão v1.3.1 do instalador. O instalador requer Windows PowerShell 5.1, C: em NTFS, CIM, COM WScript.Shell e acesso à área de trabalho. AFM ou SGL precisam estar instalados com GERENCIA.EXE e BOCA.EXE físicos. Feche todos os gerenciadores e prepare backup recuperável.
+
+O instalador consulta `DesktopDirectory` e percorre as pastas da raiz até a Área de Trabalho. Se encontrar um ponto de nova análise, exige uma única raiz OneDrive em `SyncRootManager` para o identificador de segurança da conta e uma tag `IO_REPARSE_TAG_CLOUD` ou variante de 1 a F dentro dessa raiz. A consulta da tag usa `Add-Type` e `FindFirstFileW`. Registro ambíguo, falha de consulta, Junction, link simbólico ou outra tag interrompem o processo.
+
+A regra acompanha o planejamento, a cópia dos atalhos existentes, a publicação dos temporários e a retirada dos legados. Os arquivos `.lnk` devem ser físicos, inclusive os temporários. A cópia em CONTINGENCIA mantém a validação física de toda a cadeia e do hash. A [restauração](CONTINGENCIA.md) continua manual. Antes de restaurar, confira a conta, a Área de Trabalho oficial, o hash do backup e o destino de cada atalho. Preserve atalhos divergentes para análise.
 
 Um único sistema válido é selecionado diretamente. Se ambos estiverem válidos, escolha AFM, SGL ou AMBOS. Em instalação nova, confirme INSTALAR após conferir a origem, o destino e a identidade da ARQ física. A atualização das versões v2.1 FINAL, v2.2 e v2.2.1 reconhece hashes oficiais e pede ATUALIZAR. Reinstalação valida a estrutura e preserva os atalhos compatíveis. Para adicionar o segundo sistema, prepare sua raiz e confirme sua migração. A árvore existente é coordenada mesmo quando não selecionada.
 
